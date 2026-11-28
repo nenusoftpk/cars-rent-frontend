@@ -13,101 +13,162 @@ import {
   ExternalLink,
   LayoutGrid,
   X,
+  Film,
 } from "lucide-react";
 
 // ============================================================
-// VIDEOS DATA – add / edit / remove items here only
+// REAL VIDEOS – from your YouTube links
 // ============================================================
-//
-// Each item:
-//   id          unique string
-//   title       short title
-//   description short description
-//   youtubeId   YouTube video ID only (the part after v=)
-//   duration    "mm:ss" or "h:mm:ss" (display only)
-//   category    must match one of CATEGORIES below
-//   tags        optional string[] for search
-//
 const VIDEOS = [
   {
     id: "1",
-    title: "Create a New Booking (Full Walkthrough)",
+    title: "Rent a Car Management Software – Complete Learning",
     description:
-      "Select customer, pick a car, set dates, add driver charges and confirm a booking end-to-end.",
-    youtubeId: "dQw4w9WgXcQ", // replace with your real ID
-    duration: "8:42",
-    category: "Bookings",
-    tags: ["booking", "new booking", "create"],
+      "Full walkthrough of the entire Rent a Car Management System. Perfect starting point for new users.",
+    youtubeId: "t_tZeEfcSu0",
+    duration: "—",
+    category: "Getting Started",
+    tags: ["complete", "overview", "learning", "full"],
   },
   {
     id: "2",
-    title: "Car Issue & Return with Inspection",
+    title: "How to Create an Account",
     description:
-      "How to issue a car to a customer and complete the return inspection with photos and charges.",
-    youtubeId: "jNQXAC9IVRw",
-    duration: "6:15",
-    category: "Car Issue / Return",
-    tags: ["inspection", "issue", "return"],
+      "Step-by-step guide to create your account and get started with the Rent a Car Management Software.",
+    youtubeId: "AlDU65hkWoI",
+    duration: "—",
+    category: "Getting Started",
+    tags: ["signup", "account", "register", "onboarding"],
   },
   {
     id: "3",
-    title: "Add Cars & Manage Fleet Pricing",
+    title: "How to Add Customers",
     description:
-      "Add a new vehicle, set daily/hourly rates, upload documents and control availability status.",
-    youtubeId: "9bZkp7q19f0",
-    duration: "5:30",
-    category: "Cars",
-    tags: ["cars", "fleet", "pricing"],
+      "Learn how to add new customers, fill required details and manage customer records.",
+    youtubeId: "miHqU11pXEw",
+    duration: "—",
+    category: "Customers",
+    tags: ["customers", "add customer", "client"],
   },
   {
     id: "4",
-    title: "Customer Ledger (Khata) Explained",
+    title: "How to Add Cars",
     description:
-      "View customer balances, record payments and print statements from the Customer Ledger.",
-    youtubeId: "kJQP7kiw5Fk",
-    duration: "4:50",
-    category: "Billing",
-    tags: ["ledger", "khata", "balance"],
+      "Add vehicles to your fleet, set rates, upload documents and control availability status.",
+    youtubeId: "Hg5lxYvUJPs",
+    duration: "—",
+    category: "Cars",
+    tags: ["cars", "fleet", "add car", "vehicle"],
   },
   {
     id: "5",
-    title: "Receive Advance & Security Deposit",
+    title: "How to Add Drivers",
     description:
-      "Record advance payment and security deposit with payment method and screenshot proof.",
-    youtubeId: "3JZ_D3ELwOQ",
-    duration: "3:55",
-    category: "Billing",
-    tags: ["payment", "advance", "deposit"],
+      "Create driver profiles and link them with bookings for better fleet operations.",
+    youtubeId: "IjQuSiG-9mc",
+    duration: "—",
+    category: "Drivers",
+    tags: ["drivers", "staff", "add driver"],
   },
   {
     id: "6",
-    title: "Staff Permissions & Roles",
+    title: "How to Make a Booking",
     description:
-      "Create employees, assign permissions and control what each staff member can see and do.",
-    youtubeId: "fJ9rUzIMcZQ",
-    duration: "7:10",
-    category: "Staff",
-    tags: ["staff", "permissions", "roles"],
+      "Create a complete booking: select customer, car, dates, driver charges and confirm.",
+    youtubeId: "ZjFmuqVSDB0",
+    duration: "—",
+    category: "Bookings",
+    tags: ["booking", "new booking", "create booking"],
   },
   {
     id: "7",
-    title: "Reports Overview – Profit & Utilization",
+    title: "How to Create Employees / Staff",
     description:
-      "Generate booking, income, expense and car utilization reports and export them.",
-    youtubeId: "LXb3EKWsInQ",
-    duration: "5:05",
-    category: "Reports",
-    tags: ["reports", "export", "profit"],
+      "Add staff members, assign roles and control what each user can see and do.",
+    youtubeId: "alLEUmXcoP8",
+    duration: "—",
+    category: "Staff",
+    tags: ["staff", "employee", "permissions", "roles"],
   },
   {
     id: "8",
-    title: "Quick Start – First 10 Minutes Setup",
+    title: "How to Add Expenses",
     description:
-      "Recommended first steps after signup: business settings, first car, first customer, first booking.",
-    youtubeId: "RgKAFK5djSk",
-    duration: "9:20",
-    category: "Getting Started",
-    tags: ["setup", "onboarding", "quick start"],
+      "Record business expenses quickly and keep your income vs expense reports accurate.",
+    youtubeId: "-B6qY6J6CDo",
+    duration: "—",
+    category: "Billing",
+    tags: ["expenses", "cost", "income"],
+  },
+  {
+    id: "9",
+    title: "Customer Records & History",
+    description:
+      "View complete customer history, past bookings and manage customer data in one place.",
+    youtubeId: "-IcL_nbMWwM",
+    duration: "—",
+    category: "Customers",
+    tags: ["customer history", "records", "ledger"],
+  },
+  {
+    id: "10",
+    title: "Customer Billing & Payments",
+    description:
+      "Create invoices, record payments, track pending receivable and manage customer ledger.",
+    youtubeId: "GNhNYw0WLiI",
+    duration: "—",
+    category: "Billing",
+    tags: ["billing", "payments", "invoice", "ledger"],
+  },
+  {
+    id: "11",
+    title: "Car Issue & Return",
+    description:
+      "Issue a car to the customer and complete the return process with inspection and charges.",
+    youtubeId: "doMoeFJIYe4",
+    duration: "—",
+    category: "Car Issue / Return",
+    tags: ["issue", "return", "inspection"],
+  },
+  {
+    id: "12",
+    title: "How to Check Reports",
+    description:
+      "Generate booking, income, expense and utilization reports and export them easily.",
+    youtubeId: "HFLtWbHyVvQ",
+    duration: "—",
+    category: "Reports",
+    tags: ["reports", "analytics", "export"],
+  },
+  {
+    id: "13",
+    title: "View All Bookings of a Car",
+    description:
+      "See the complete booking history of any vehicle in your fleet.",
+    youtubeId: "Q8JOt1OLFe4",
+    duration: "—",
+    category: "Cars",
+    tags: ["car bookings", "history", "fleet"],
+  },
+  {
+    id: "14",
+    title: "Settings & Reminders",
+    description:
+      "Configure business settings, reminders, notifications and system preferences.",
+    youtubeId: "5wf02za0UTg",
+    duration: "—",
+    category: "Settings",
+    tags: ["settings", "reminders", "configuration"],
+  },
+  {
+    id: "15",
+    title: "Manage Documents",
+    description:
+      "Upload, view and manage important documents related to cars, customers and business.",
+    youtubeId: "C1Ne0Dw98Ws",
+    duration: "—",
+    category: "Settings",
+    tags: ["documents", "files", "upload"],
   },
 ];
 
@@ -117,9 +178,12 @@ const CATEGORIES = [
   "Bookings",
   "Cars",
   "Car Issue / Return",
+  "Customers",
   "Billing",
+  "Drivers",
   "Staff",
   "Reports",
+  "Settings",
 ];
 
 // ============================================================
@@ -156,12 +220,7 @@ export default function DemoVideosPage() {
       if (!catOk) return false;
       if (!q) return true;
 
-      const hay = [
-        v.title,
-        v.description,
-        v.category,
-        ...(v.tags || []),
-      ]
+      const hay = [v.title, v.description, v.category, ...(v.tags || [])]
         .join(" ")
         .toLowerCase();
 
@@ -213,9 +272,9 @@ export default function DemoVideosPage() {
 
             <div className="hidden h-5 w-px bg-[var(--color-line)] sm:block" />
 
-            <div className="flex items-center gap-2">
-              <span className="grid size-8 place-items-center rounded-lg bg-[#e62117] text-white shadow-sm">
-                <Play size={14} fill="currentColor" />
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-9 place-items-center rounded-xl bg-[#e62117] text-white shadow-sm">
+                <Play size={15} fill="currentColor" />
               </span>
               <div className="leading-tight">
                 <p className="text-sm font-bold tracking-tight">Demo Videos</p>
@@ -244,11 +303,10 @@ export default function DemoVideosPage() {
       </header>
 
       {/* ---------- MAIN ---------- */}
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6">
-
+      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-7">
         {/* Search + category chips */}
-        <div className="mb-5 space-y-3">
-          <div className="relative max-w-md">
+        <div className="mb-6 space-y-4">
+          <div className="relative max-w-lg">
             <Search
               size={16}
               className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-muted)]"
@@ -257,7 +315,7 @@ export default function DemoVideosPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search videos (booking, payment, cars…)"
+              placeholder="Search videos (booking, payment, cars, reports…)"
               className="input h-11 w-full rounded-xl border-[var(--color-line)] bg-white pl-10 pr-10 text-sm shadow-sm"
               aria-label="Search demo videos"
             />
@@ -265,7 +323,7 @@ export default function DemoVideosPage() {
               <button
                 type="button"
                 onClick={() => setQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[var(--color-muted)] hover:bg-[var(--color-soft)] hover:text-[var(--color-heading)]"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-[var(--color-muted)] hover:bg-[var(--color-soft)] hover:text-[var(--color-heading)]"
                 aria-label="Clear search"
               >
                 <X size={16} />
@@ -311,7 +369,7 @@ export default function DemoVideosPage() {
         </div>
 
         {/* Player + playlist */}
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
           {/* ===== PLAYER COLUMN ===== */}
           <section className="min-w-0 space-y-4">
             {active ? (
@@ -345,15 +403,11 @@ export default function DemoVideosPage() {
                     </div>
 
                     <div className="flex shrink-0 flex-col items-end gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--color-muted)]">
-                        <Clock size={13} />
-                        {active.duration}
-                      </span>
                       <a
                         href={youtubeWatch(active.youtubeId)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-primary)] hover:underline"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--color-primary)] transition hover:bg-[var(--color-primary)]/10"
                       >
                         Open on YouTube
                         <ExternalLink size={12} />
@@ -364,7 +418,10 @@ export default function DemoVideosPage() {
               </>
             ) : (
               <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--color-line)] bg-white text-center">
-                <LayoutGrid size={36} className="mb-3 text-[var(--color-muted)]" />
+                <LayoutGrid
+                  size={40}
+                  className="mb-3 text-[var(--color-muted)]"
+                />
                 <p className="font-semibold">No videos match your filters</p>
                 <p className="mt-1 text-sm text-[var(--color-muted)]">
                   Try another category or clear the search.
@@ -400,13 +457,16 @@ export default function DemoVideosPage() {
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
             type="button"
-            className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
             aria-label="Close playlist"
             onClick={() => setShowPlaylistMobile(false)}
           />
-          <div className="absolute bottom-0 left-0 right-0 max-h-[82dvh] overflow-hidden rounded-t-3xl bg-white shadow-2xl anim-pop">
-            <div className="flex items-center justify-between border-b border-[var(--color-line)] px-4 py-3">
-              <p className="font-bold">Playlist</p>
+          <div className="absolute bottom-0 left-0 right-0 max-h-[85dvh] overflow-hidden rounded-t-3xl bg-white shadow-2xl anim-pop">
+            <div className="flex items-center justify-between border-b border-[var(--color-line)] px-4 py-3.5">
+              <div className="flex items-center gap-2">
+                <Film size={18} className="text-[var(--color-primary)]" />
+                <p className="font-bold">Playlist</p>
+              </div>
               <button
                 type="button"
                 className="rounded-xl p-2 text-[var(--color-muted)] hover:bg-[var(--color-soft)]"
@@ -416,7 +476,7 @@ export default function DemoVideosPage() {
                 <X size={18} />
               </button>
             </div>
-            <div className="max-h-[calc(82dvh-52px)] overflow-y-auto overscroll-contain p-3">
+            <div className="max-h-[calc(85dvh-56px)] overflow-y-auto overscroll-contain p-3">
               <PlaylistPanel
                 videos={filtered}
                 activeId={active?.id}
@@ -454,7 +514,13 @@ export default function DemoVideosPage() {
 // PLAYLIST PANEL
 // ============================================================
 
-function PlaylistPanel({ videos, activeId, onSelect, totalAll, compact = false }) {
+function PlaylistPanel({
+  videos,
+  activeId,
+  onSelect,
+  totalAll,
+  compact = false,
+}) {
   return (
     <div
       className={[
@@ -473,9 +539,9 @@ function PlaylistPanel({ videos, activeId, onSelect, totalAll, compact = false }
         </span>
       </div>
 
-      <ul className="max-h-[min(70vh,560px)] divide-y divide-[var(--color-line)] overflow-y-auto overscroll-contain">
+      <ul className="max-h-[min(72vh,620px)] divide-y divide-[var(--color-line)] overflow-y-auto overscroll-contain">
         {videos.length === 0 ? (
-          <li className="px-4 py-8 text-center text-sm text-[var(--color-muted)]">
+          <li className="px-4 py-10 text-center text-sm text-[var(--color-muted)]">
             No videos in this filter.
           </li>
         ) : (
@@ -489,14 +555,14 @@ function PlaylistPanel({ videos, activeId, onSelect, totalAll, compact = false }
                   className={[
                     "group flex w-full gap-3 px-3 py-3 text-left transition",
                     isActive
-                      ? "bg-[var(--color-primary)]/[0.07]"
+                      ? "bg-[var(--color-primary)]/[0.08]"
                       : "hover:bg-[var(--color-soft)]",
                   ].join(" ")}
                 >
                   {/* Index / playing indicator */}
                   <div className="flex w-5 shrink-0 flex-col items-center pt-0.5">
                     {isActive ? (
-                      <span className="grid size-5 place-items-center rounded-full bg-[#e62117] text-white">
+                      <span className="grid size-5 place-items-center rounded-full bg-[#e62117] text-white shadow-sm">
                         <Play size={10} fill="currentColor" />
                       </span>
                     ) : (
@@ -507,17 +573,15 @@ function PlaylistPanel({ videos, activeId, onSelect, totalAll, compact = false }
                   </div>
 
                   {/* Thumbnail */}
-                  <div className="relative h-[54px] w-[96px] shrink-0 overflow-hidden rounded-lg bg-slate-200">
+                  <div className="relative h-[54px] w-[96px] shrink-0 overflow-hidden rounded-lg bg-slate-200 ring-1 ring-black/5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={youtubeThumb(v.youtubeId)}
                       alt=""
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-cover transition group-hover:scale-105"
                       loading="lazy"
                     />
-                    <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-px text-[10px] font-semibold text-white">
-                      {v.duration}
-                    </span>
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent" />
                   </div>
 
                   {/* Meta */}
@@ -536,7 +600,10 @@ function PlaylistPanel({ videos, activeId, onSelect, totalAll, compact = false }
                       <span className="truncate">{v.category}</span>
                       {isActive && (
                         <>
-                          <ChevronRight size={10} className="shrink-0 opacity-60" />
+                          <ChevronRight
+                            size={10}
+                            className="shrink-0 opacity-60"
+                          />
                           <span className="font-semibold text-[#e62117]">
                             Playing
                           </span>
@@ -553,4 +620,3 @@ function PlaylistPanel({ videos, activeId, onSelect, totalAll, compact = false }
     </div>
   );
 }
-
