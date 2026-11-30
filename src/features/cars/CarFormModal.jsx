@@ -54,9 +54,9 @@ const EMPTY = {
   registrationExpiry: '',
   nextServiceDate: '',
   nextOilChangeDate: '',
-  image: null, // File | existing URL string
-  registrationDoc: null, // optional
-  insuranceDoc: null, // optional
+  image: null,
+  registrationDoc: null,
+  insuranceDoc: null,
 };
 
 // Map every field to its tab so validation jumps to the correct tab
@@ -85,11 +85,12 @@ const TAB_OF = {
 
 const TAB_ORDER = ['basic', 'pricing', 'documents', 'maintenance'];
 
+// Shorter labels so the tab bar never forces horizontal overflow on mobile
 const TAB_LABELS = {
-  basic: 'Basic Information',
+  basic: 'Basic',
   pricing: 'Pricing',
   documents: 'Documents',
-  maintenance: 'Maintenance',
+  maintenance: 'Service',
 };
 
 /** Fields validated when leaving each tab (Next) or when jumping forward */
@@ -118,8 +119,6 @@ const TAB_FIELDS = {
   maintenance: ['nextServiceDate', 'nextOilChangeDate'],
 };
 
-// FormImageUpload / FormFileUpload may hold a File, a compressed Blob, a { file } wrapper,
-// or only a preview string (data: / blob: URL). Turn any of these into a real Blob.
 const toBlob = async (v) => {
   if (v instanceof Blob) return v;
   if (v?.file instanceof Blob) return v.file;
@@ -131,13 +130,11 @@ const toBlob = async (v) => {
       return null;
     }
   }
-  return null; // empty, or an already-saved https URL → nothing new to upload
+  return null;
 };
 
-// a value the user picked this time (anything that is not an existing https URL)
 const isPicked = (v) => !!v && !(typeof v === 'string' && /^https?:/i.test(v));
 
-// Capitalize words (Title Case) – keeps user input clean and avoids duplicates
 const toTitleCase = (str = '') =>
   String(str)
     .trim()
@@ -152,7 +149,6 @@ const ALL_MODELS = Object.values(BRAND_MODELS || {}).flat();
 export default function CarFormModal({ open, car, onClose }) {
   const editing = !!car?.id;
   const [tab, setTab] = useState('basic');
-  // Highest step index the user has unlocked by passing validation
   const [maxStep, setMaxStep] = useState(0);
 
   const [add, { isLoading: adding }] = useAddCarMutation();
@@ -162,7 +158,6 @@ export default function CarFormModal({ open, car, onClose }) {
   const [uploadDoc] = useUploadCarDocumentMutation();
   const [removeImage] = useRemoveCarImageMutation();
 
-  // status that was shown when the form opened (only manual statuses)
   const initialStatus = useRef('Available');
 
   const form = useForm({
@@ -177,14 +172,12 @@ export default function CarFormModal({ open, car, onClose }) {
   const stepIndex = TAB_ORDER.indexOf(tab);
   const isLastStep = stepIndex === TAB_ORDER.length - 1;
 
-  // Suggestions for the currently typed brand (case-insensitive contains)
   const brandSuggestions = useMemo(() => {
     const q = (brandValue || '').trim().toLowerCase();
     if (!q) return ALL_BRANDS;
     return ALL_BRANDS.filter((b) => b.toLowerCase().includes(q));
   }, [brandValue]);
 
-  // Suggestions for model – prefer models of the typed brand, otherwise all models
   const modelSuggestions = useMemo(() => {
     const brandKey = Object.keys(BRAND_MODELS || {}).find(
       (b) => b.toLowerCase() === (brandValue || '').trim().toLowerCase()
@@ -198,7 +191,6 @@ export default function CarFormModal({ open, car, onClose }) {
     setTab('basic');
     setMaxStep(0);
 
-    // Only Available / Under Repair / Out of Service can be chosen by hand
     initialStatus.current = car?.manualStatus || 'Available';
 
     form.reset({
@@ -211,7 +203,6 @@ export default function CarFormModal({ open, car, onClose }) {
       fuel: car?.fuel || car?.fuelType || 'Petrol',
       seats: car?.seats ?? car?.seatingCapacity ?? 5,
       image: car?.image || car?.images?.[0] || null,
-      // keep null for optional file fields – schema treats them as optional
       registrationDoc: car?.registrationDoc || car?.registrationDocument || null,
       insuranceDoc: car?.insuranceDoc || car?.insuranceDocument || null,
       tokenExpiry: car?.tokenExpiry || car?.tokenTaxExpiry || '',
@@ -227,19 +218,15 @@ export default function CarFormModal({ open, car, onClose }) {
   }, [open, car]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSubmit = async (values) => {
-    // Normalize brand / model / color to Title Case so we don't create "toyota" vs "Toyota"
     values.brand = toTitleCase(values.brand);
     values.model = toTitleCase(values.model);
     values.color = toTitleCase(values.color);
 
-    // Read files from the raw form state: the zod resolver output can drop or change
-    // file fields (unknown keys are stripped), which made the upload step silently skip.
     const raw = form.getValues();
     const image = await toBlob(raw.image);
     const registrationDoc = await toBlob(raw.registrationDoc);
     const insuranceDoc = await toBlob(raw.insuranceDoc);
 
-    // files the user picked but we could not read → tell them instead of skipping silently
     const unreadable = [
       ['photo', raw.image, image],
       ['registration book', raw.registrationDoc, registrationDoc],
@@ -258,22 +245,20 @@ export default function CarFormModal({ open, car, onClose }) {
       );
     }
 
-    // ---------- 1. Text fields only (JSON) ----------
-    // Backend aliases are handled inside carApi.mapCarBody
     const fields = {
       brand: values.brand,
       model: values.model,
       year: values.year,
-      plate: values.plate, // → numberPlate
+      plate: values.plate,
       color: values.color,
-      fuel: values.fuel, // → fuelType
+      fuel: values.fuel,
       transmission: values.transmission,
-      seats: values.seats, // → seatingCapacity
+      seats: values.seats,
       odometer: values.odometer,
-      dailyRate: values.dailyRate, // → dailyRent
-      hourlyRate: values.hourlyRate, // → hourlyRent
+      dailyRate: values.dailyRate,
+      hourlyRate: values.hourlyRate,
       insuranceExpiry: values.insuranceExpiry,
-      tokenExpiry: values.tokenExpiry, // → tokenTaxExpiry
+      tokenExpiry: values.tokenExpiry,
       registrationExpiry: values.registrationExpiry,
       nextServiceDate: values.nextServiceDate,
       nextOilChangeDate: values.nextOilChangeDate,
@@ -282,10 +267,8 @@ export default function CarFormModal({ open, car, onClose }) {
     let saved;
     try {
       if (editing) {
-        // Backend rejects status on PATCH /cars/:id → never send it here
         saved = await update({ id: car.id, ...fields }).unwrap();
       } else {
-        // Create – status is allowed
         fields.status = values.status;
         saved = await add(fields).unwrap();
       }
@@ -296,15 +279,12 @@ export default function CarFormModal({ open, car, onClose }) {
 
     const carId = saved?.id || car?.id;
 
-    // Status has its own endpoint. It needs a reason (3+ chars) unless the car becomes
-    // Available, and it refuses cars that are booked / on rent. The car details are
-    // already saved at this point, so a status failure is reported but not fatal.
     let statusError = null;
     if (editing && values.status !== initialStatus.current) {
       try {
         await setStatus({
           id: car.id,
-          status: values.status, // carApi normalises "Under Repair" → maintenance
+          status: values.status,
           statusReason:
             values.status === 'Available'
               ? ''
@@ -315,13 +295,11 @@ export default function CarFormModal({ open, car, onClose }) {
       }
     }
 
-    // ---------- 2. Upload files (only if user picked a new File) ----------
     let uploadError = null;
     try {
       if (image && carId) {
         const oldImage = editing && typeof car?.image === 'string' ? car.image : '';
         await uploadImages({ id: carId, files: [image] }).unwrap();
-        // best-effort: remove previous main photo so the new one becomes primary
         if (oldImage) {
           try {
             await removeImage({ id: carId, url: oldImage }).unwrap();
@@ -383,7 +361,6 @@ export default function CarFormModal({ open, car, onClose }) {
     toast.error(`Please check the highlighted fields in the “${tabLabel}” tab.`);
   };
 
-  /** Validate only the fields that belong to the given tab */
   const validateTab = async (tabKey) => {
     const fields = TAB_FIELDS[tabKey] || [];
     if (!fields.length) return true;
@@ -407,22 +384,16 @@ export default function CarFormModal({ open, car, onClose }) {
     setTab(TAB_ORDER[stepIndex - 1]);
   };
 
-  /**
-   * Tab bar click: allow free navigation to any already-unlocked step.
-   * Jumping ahead requires validating every skipped tab in order.
-   */
   const handleTabChange = async (next) => {
     if (next === tab) return;
     const nextIdx = TAB_ORDER.indexOf(next);
     if (nextIdx < 0) return;
 
-    // Going back or revisiting an unlocked step — always allowed
     if (nextIdx <= maxStep) {
       setTab(next);
       return;
     }
 
-    // Moving forward: validate each intermediate tab (including current)
     for (let i = stepIndex; i < nextIdx; i++) {
       const key = TAB_ORDER[i];
       const ok = await validateTab(key);
@@ -453,11 +424,11 @@ export default function CarFormModal({ open, car, onClose }) {
     <AppModal
       open={open}
       onClose={onClose}
-      size="lg"
       title={editing ? 'Edit Car' : 'Add Car'}
       subtitle="Fields marked * are required. Complete each step to continue."
       footer={
-        <div className="flex flex-wrap items-center gap-2 w-full">
+        // Same simple footer pattern as DriverFormModal
+        <>
           {stepIndex > 0 ? (
             <button
               type="button"
@@ -478,8 +449,6 @@ export default function CarFormModal({ open, car, onClose }) {
               Cancel
             </button>
           )}
-
-          <div className="flex-1" />
 
           {!isLastStep ? (
             <button
@@ -502,7 +471,7 @@ export default function CarFormModal({ open, car, onClose }) {
               {busy ? 'Saving…' : editing ? 'Save Changes' : 'Save Car'}
             </button>
           )}
-        </div>
+        </>
       }
     >
       <Tabs
@@ -517,68 +486,73 @@ export default function CarFormModal({ open, car, onClose }) {
         form={form}
         onSubmit={onSubmit}
         onInvalid={onInvalid}
+        className="space-y-4"
       >
         {/* ---------- BASIC ---------- */}
         <div className={tab === 'basic' ? 'space-y-4' : 'hidden'}>
-          <div className="flex flex-wrap gap-5">
-            <FormImageUpload
-              name="image"
-              label="Car Photo"
-              width="w-48"
-              height="h-32"
-            />
-            <div className="flex-1 min-w-[250px] grid sm:grid-cols-2 gap-3 content-start">
-              {/* Brand – free text + suggestions */}
-              <div>
-                <FormInput
-                  name="brand"
-                  label="Brand"
-                  required
-                  placeholder="e.g. Toyota"
-                  list="brand-suggestions"
-                  autoComplete="off"
-                />
-                <datalist id="brand-suggestions">
-                  {brandSuggestions.map((b) => (
-                    <option key={b} value={b} />
-                  ))}
-                </datalist>
-              </div>
-
-              {/* Model – free text + suggestions based on brand */}
-              <div>
-                <FormInput
-                  name="model"
-                  label="Model"
-                  required
-                  placeholder="e.g. Corolla"
-                  list="model-suggestions"
-                  autoComplete="off"
-                />
-                <datalist id="model-suggestions">
-                  {modelSuggestions.map((m) => (
-                    <option key={m} value={m} />
-                  ))}
-                </datalist>
-              </div>
-
-              {/* Year – typeable number */}
-              <FormInput
-                name="year"
-                label="Model Year"
-                required
-                type="number"
-                min={1990}
-                max={new Date().getFullYear() + 1}
-                placeholder="e.g. 2022"
+          {/* Photo + core fields – same pattern as DriverFormModal */}
+          <div className="flex flex-col sm:flex-row gap-4 sm:gap-5">
+            <div className="shrink-0 self-center sm:self-start">
+              <FormImageUpload
+                name="image"
+                label="Car Photo"
+                width="w-48"
+                height="h-32"
               />
+            </div>
 
-              <NumberPlateInput name="plate" required />
+            <div className="flex-1 min-w-0 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <FormInput
+                    name="brand"
+                    label="Brand"
+                    required
+                    placeholder="e.g. Toyota"
+                    list="brand-suggestions"
+                    autoComplete="off"
+                  />
+                  <datalist id="brand-suggestions">
+                    {brandSuggestions.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <FormInput
+                    name="model"
+                    label="Model"
+                    required
+                    placeholder="e.g. Corolla"
+                    list="model-suggestions"
+                    autoComplete="off"
+                  />
+                  <datalist id="model-suggestions">
+                    {modelSuggestions.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormInput
+                  name="year"
+                  label="Model Year"
+                  required
+                  type="number"
+                  min={1990}
+                  max={new Date().getFullYear() + 1}
+                  placeholder="e.g. 2022"
+                />
+                <NumberPlateInput name="plate" required />
+              </div>
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3">
-            {/* Colour – free text + suggestions */}
+          {/* Specs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
               <FormInput
                 name="color"
@@ -624,12 +598,15 @@ export default function CarFormModal({ open, car, onClose }) {
             />
           </div>
 
-          <FormRadioGroup
-            name="status"
-            label="Car Status"
-            required
-            options={CAR_STATUSES}
-          />
+          {/* Status – wrapped so radio options cannot force overflow */}
+          <div className="min-w-0 overflow-x-auto">
+            <FormRadioGroup
+              name="status"
+              label="Car Status"
+              required
+              options={CAR_STATUSES}
+            />
+          </div>
           <p className="text-xs text-muted">
             “Booked” and “On Rent” are set automatically when you book or issue
             a car. Use “Under Repair” to stop bookings.
@@ -637,7 +614,7 @@ export default function CarFormModal({ open, car, onClose }) {
         </div>
 
         {/* ---------- PRICING ---------- */}
-        <div className={tab === 'pricing' ? 'grid sm:grid-cols-2 gap-4' : 'hidden'}>
+        <div className={tab === 'pricing' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'hidden'}>
           <MoneyInput
             name="dailyRate"
             label="Rent Per Day"
@@ -653,13 +630,12 @@ export default function CarFormModal({ open, car, onClose }) {
 
         {/* ---------- DOCUMENTS ---------- */}
         <div className={tab === 'documents' ? 'space-y-4' : 'hidden'}>
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <FormDatePicker name="insuranceExpiry" label="Insurance Expiry Date" />
             <FormDatePicker name="tokenExpiry" label="Token Tax Expiry Date" />
             <FormDatePicker name="registrationExpiry" label="Registration Expiry" />
           </div>
-          <div className="grid md:grid-cols-2 gap-4">
-            {/* Both documents are optional */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <FormFileUpload name="registrationDoc" label="Registration Book" />
             <FormFileUpload name="insuranceDoc" label="Insurance Paper" />
           </div>
@@ -669,7 +645,7 @@ export default function CarFormModal({ open, car, onClose }) {
         </div>
 
         {/* ---------- MAINTENANCE ---------- */}
-        <div className={tab === 'maintenance' ? 'grid sm:grid-cols-2 gap-4' : 'hidden'}>
+        <div className={tab === 'maintenance' ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : 'hidden'}>
           <FormDatePicker
             name="nextServiceDate"
             label="Next Service Date"
