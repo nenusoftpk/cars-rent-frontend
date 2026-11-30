@@ -29,10 +29,10 @@ import { captureSecuGenThumb } from '@/lib/secugenCapture';
 
 // ======================================================
 // GUARANTOR CONSTANTS
-// Form field names are IDENTICAL to the API / backend names:
-//   guarantor1Enabled, guarantor1Name, guarantor1Mobile,
-//   guarantor1Photo, guarantor1CnicFront, guarantor1CnicBack
-//   (and the same six for guarantor2)
+// Form field names match the backend exactly:
+//   guarantor{1|2}Enabled, Name, Mobile, FatherName,
+//   CurrentAddress, PermanentAddress,
+//   Photo, CnicFront, CnicBack, ThumbImage, BiometricConsent
 // ======================================================
 
 const GUARANTOR_NUMBERS = [1, 2];
@@ -47,7 +47,7 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_MB = 5;
 const MAX_IMAGE_BYTES = MAX_IMAGE_MB * 1024 * 1024;
 
-// Same rule as the Mongoose model (prefix 0 / 92 / +92 / 0092 + 3XXXXXXXXX)
+// Same rule as the Mongoose model
 const PK_MOBILE_REGEX = /^(?:\+92|0092|92|0)3\d{9}$/;
 
 const gKey = (n, part) => `guarantor${n}${part}`;
@@ -56,6 +56,9 @@ const guarantorFieldNames = (n) => [
   gKey(n, 'Enabled'),
   gKey(n, 'Name'),
   gKey(n, 'Mobile'),
+  gKey(n, 'FatherName'),
+  gKey(n, 'CurrentAddress'),
+  gKey(n, 'PermanentAddress'),
   ...GUARANTOR_IMAGES.map((img) => gKey(n, img.suffix)),
 ];
 
@@ -67,6 +70,9 @@ const emptyGuarantors = () =>
       [gKey(n, 'Enabled'), false],
       [gKey(n, 'Name'), ''],
       [gKey(n, 'Mobile'), ''],
+      [gKey(n, 'FatherName'), ''],
+      [gKey(n, 'CurrentAddress'), ''],
+      [gKey(n, 'PermanentAddress'), ''],
       ...GUARANTOR_IMAGES.map((img) => [gKey(n, img.suffix), null]),
     ])
   );
@@ -77,8 +83,6 @@ const isNewImage = (value) =>
   (typeof File !== 'undefined' && value instanceof File) ||
   (typeof value === 'string' && value.startsWith('data:image/'));
 
-// Returns an error message, or '' when the image is fine.
-// Existing uploaded image URLs are valid (editing a saved guarantor).
 function imageProblem(value, text) {
   if (!value) return `${text} is required.`;
 
@@ -103,7 +107,7 @@ function imageProblem(value, text) {
       }
       return '';
     }
-    return value.trim() ? '' : `${text} is required.`; // existing URL
+    return value.trim() ? '' : `${text} is required.`;
   }
 
   return `${text} is not a valid image.`;
@@ -111,14 +115,11 @@ function imageProblem(value, text) {
 
 export const formatMobile = (value = '') => {
   const digits = String(value ?? '').replace(/\D/g, '').slice(0, 11);
-
   if (digits.length <= 4) return digits;
-
   return `${digits.slice(0, 4)}-${digits.slice(4)}`;
 };
 
-// Guarantor rules (only for guarantors that are ticked):
-// all five fields required. Unticked guarantors are never checked.
+// Guarantor rules (only when ticked)
 function validateGuarantors(values) {
   const errors = {};
   const add = (name, message) => {
@@ -142,6 +143,22 @@ function validateGuarantors(values) {
       add(gKey(n, 'Mobile'), 'Enter a valid mobile number, e.g. 03001234567.');
     }
 
+    // Optional text fields – only length checks
+    const fatherName = String(values[gKey(n, 'FatherName')] || '').trim();
+    if (fatherName.length > 120) {
+      add(gKey(n, 'FatherName'), 'Father name cannot exceed 120 characters.');
+    }
+
+    const currentAddress = String(values[gKey(n, 'CurrentAddress')] || '').trim();
+    if (currentAddress.length > 500) {
+      add(gKey(n, 'CurrentAddress'), 'Current address cannot exceed 500 characters.');
+    }
+
+    const permanentAddress = String(values[gKey(n, 'PermanentAddress')] || '').trim();
+    if (permanentAddress.length > 500) {
+      add(gKey(n, 'PermanentAddress'), 'Permanent address cannot exceed 500 characters.');
+    }
+
     for (const img of GUARANTOR_IMAGES) {
       const key = gKey(n, img.suffix);
       const problem = imageProblem(values[key], `Guarantor ${n} ${img.what}`);
@@ -152,8 +169,6 @@ function validateGuarantors(values) {
   return errors;
 }
 
-// Existing customer rules (zod) + guarantor rules, combined.
-// The existing customerSchema is NOT modified.
 function makeResolver(locked) {
   const base = zodResolver(
     locked ? customerSchema.omit({ cnic: true }) : customerSchema
@@ -163,7 +178,6 @@ function makeResolver(locked) {
     const result = await base(values, context, options);
     const baseErrors = result.errors || {};
 
-    // Locked users cannot see or change guarantor documents
     const guarantorErrors = locked ? {} : validateGuarantors(values);
     const allErrors = { ...baseErrors, ...guarantorErrors };
 
@@ -171,7 +185,6 @@ function makeResolver(locked) {
       return { values: {}, errors: allErrors };
     }
 
-    // zod strips unknown keys, so carry the guarantor values across
     const extra = Object.fromEntries(
       ALL_GUARANTOR_FIELDS.map((key) => [key, values[key]])
     );
@@ -186,12 +199,15 @@ function makeResolver(locked) {
 const EMPTY = {
   name: '',
   mobile: '',
-  address: '',
+  fatherName: '',
+  currentAddress: '',
+  permanentAddress: '',
+  address: '', // kept in sync with currentAddress for older customerSchema
   city: 'Lahore',
   type: '',
   cnic: '',
   licenseNo: '',
-  photo: null, // File | string (url) | null
+  photo: null,
   cnicFront: null,
   cnicBack: null,
   licenseImage: null,
@@ -200,7 +216,7 @@ const EMPTY = {
 };
 
 // ======================================================
-// ONE GUARANTOR BLOCK (checkbox + fields + fingerprint)
+// ONE GUARANTOR BLOCK
 // ======================================================
 
 function GuarantorSection({
@@ -219,7 +235,7 @@ function GuarantorSection({
   return (
     <div
       className={`rounded-xl border p-3 sm:p-4 transition-colors ${
-        enabled ? 'border-primary/40 bg-primary/0.03' : 'border-line bg-soft'
+        enabled ? 'border-primary/40 bg-primary/[0.03]' : 'border-line bg-soft'
       }`}
     >
       <label className="flex items-center gap-2.5 cursor-pointer select-none">
@@ -236,7 +252,7 @@ function GuarantorSection({
 
       {enabled && (
         <div className="mt-4 space-y-4 anim-fade">
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormInput
               name={gKey(n, 'Name')}
               label="Full Name"
@@ -247,6 +263,24 @@ function GuarantorSection({
               name={gKey(n, 'Mobile')}
               label="Mobile Number"
               required
+            />
+            <FormInput
+              name={gKey(n, 'FatherName')}
+              label="Father Name"
+              placeholder="Father's name"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormInput
+              name={gKey(n, 'CurrentAddress')}
+              label="Current Address"
+              placeholder="Current house / street / area"
+            />
+            <FormInput
+              name={gKey(n, 'PermanentAddress')}
+              label="Permanent Address"
+              placeholder="Permanent address"
             />
           </div>
 
@@ -266,13 +300,11 @@ function GuarantorSection({
                     width="w-full"
                     height="h-28"
                   />
-
                 </div>
               );
             })}
           </div>
 
-          {/* Guarantor fingerprint scan */}
           <GuarantorThumbSection
             n={n}
             previewUrl={thumbState?.preview}
@@ -292,7 +324,7 @@ function GuarantorSection({
 }
 
 // ======================================================
-// GUARANTOR THUMB SECTION (per guarantor)
+// GUARANTOR THUMB SECTION
 // ======================================================
 
 function GuarantorThumbSection({
@@ -317,7 +349,7 @@ function GuarantorThumbSection({
   }
 
   return (
-    <div className="rounded-xl border border-primary/20 bg-primary/0.02 p-3 space-y-3">
+    <div className="rounded-xl border border-primary/20 bg-primary/[0.02] p-3 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Fingerprint size={16} className="text-primary" />
@@ -422,7 +454,7 @@ function GuarantorThumbSection({
 }
 
 // ======================================================
-// SCAN THUMB SECTION (customer)
+// CUSTOMER THUMB SECTION
 // ======================================================
 
 function ScanThumbSection({
@@ -445,7 +477,7 @@ function ScanThumbSection({
   }
 
   return (
-    <div className="rounded-xl border border-primary/30 bg-primary/0.03 p-4 space-y-4">
+    <div className="rounded-xl border border-primary/30 bg-primary/[0.03] p-4 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Fingerprint size={18} className="text-primary" />
@@ -467,7 +499,6 @@ function ScanThumbSection({
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 items-start">
-        {/* Preview */}
         <div className="shrink-0 w-28 h-36 rounded-xl border border-line bg-white overflow-hidden grid place-items-center">
           {previewUrl ? (
             <img
@@ -529,7 +560,6 @@ function ScanThumbSection({
             </p>
           )}
 
-          {/* Consent – required by backend when a new image is uploaded */}
           {(previewUrl || hasExisting) && (
             <label className="flex items-start gap-2.5 cursor-pointer select-none">
               <input
@@ -562,35 +592,23 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
   const [add, { isLoading: adding }] = useAddCustomerMutation();
   const [update, { isLoading: saving }] = useUpdateCustomerMutation();
-  const [removing, setRemoving] = useState(null); // 1 | 2 | null
+  const [removing, setRemoving] = useState(null);
 
-  // Customer fingerprint local state (never persisted offline)
-  const [thumbFile, setThumbFile] = useState(null); // File | null
-  const [thumbPreview, setThumbPreview] = useState(null); // data URL | null
+  // Customer fingerprint local state
+  const [thumbFile, setThumbFile] = useState(null);
+  const [thumbPreview, setThumbPreview] = useState(null);
   const [thumbConsent, setThumbConsent] = useState(false);
   const [hasExistingThumb, setHasExistingThumb] = useState(false);
 
   // Guarantor fingerprint local state
   const [gThumb, setGThumb] = useState({
-    1: {
-      file: null,
-      preview: null,
-      consent: false,
-      hasExisting: false,
-    },
-    2: {
-      file: null,
-      preview: null,
-      consent: false,
-      hasExisting: false,
-    },
+    1: { file: null, preview: null, consent: false, hasExisting: false },
+    2: { file: null, preview: null, consent: false, hasExisting: false },
   });
 
-  const [scanning, setScanning] = useState(false); // which target is scanning: null | 'customer' | 1 | 2
-  const [scannerReady, setScannerReady] = useState(null); // null | true | false
+  const [scanning, setScanning] = useState(false);
+  const [scannerReady, setScannerReady] = useState(null);
 
-  // The customers list does not include guarantor documents, so when
-  // editing we load the full customer record (same call the drawer uses).
   const { data: fullData, isError: fullFailed } = useGetCustomerQuery(
     customer?.id,
     { skip: !open || !editing }
@@ -603,13 +621,23 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
   const form = useForm({
     resolver,
-    mode: 'onChange', // keeps `isValid` live so the save button reacts
+    mode: 'onChange',
     defaultValues: EMPTY,
   });
 
   const { errors, isValid } = form.formState;
 
-  // Reset form + fingerprint state when modal opens / customer changes
+  // Keep legacy "address" field mirrored from currentAddress
+  // so the existing customerSchema (which still requires address) stays valid
+  const watchedCurrentAddress = form.watch('currentAddress');
+  useEffect(() => {
+    form.setValue('address', watchedCurrentAddress || '', {
+      shouldValidate: true,
+      shouldDirty: false,
+    });
+  }, [watchedCurrentAddress]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reset form when modal opens / customer changes
   useEffect(() => {
     if (!open || !ready) return;
 
@@ -619,6 +647,9 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
       guarantorValues[gKey(n, 'Enabled')] = !!g.enabled;
       guarantorValues[gKey(n, 'Name')] = g.name || '';
       guarantorValues[gKey(n, 'Mobile')] = g.mobile || '';
+      guarantorValues[gKey(n, 'FatherName')] = g.fatherName || '';
+      guarantorValues[gKey(n, 'CurrentAddress')] = g.currentAddress || '';
+      guarantorValues[gKey(n, 'PermanentAddress')] = g.permanentAddress || '';
       guarantorValues[gKey(n, 'Photo')] = g.photo || null;
       guarantorValues[gKey(n, 'CnicFront')] = g.cnicFront || null;
       guarantorValues[gKey(n, 'CnicBack')] = g.cnicBack || null;
@@ -627,7 +658,6 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
     form.reset({
       ...EMPTY,
       ...(source || {}),
-      // Keep existing image URLs so the preview still shows
       photo: source?.photo || null,
       cnicFront: source?.cnicFront || null,
       cnicBack: source?.cnicBack || null,
@@ -636,6 +666,10 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
       status: source?.status || 'Active',
       mobile: source?.mobile || source?.phone || '',
       licenseNo: source?.licenseNo || source?.licenseNumber || '',
+      fatherName: source?.fatherName || '',
+      currentAddress: source?.currentAddress || source?.address || '',
+      permanentAddress: source?.permanentAddress || '',
+      address: source?.currentAddress || source?.address || '', // keep old schema happy
       ...guarantorValues,
     });
 
@@ -663,7 +697,7 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
     setGThumb(nextGThumb);
   }, [open, customer?.id, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Lightweight scanner presence check when modal opens
+  // Scanner presence check
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -695,7 +729,7 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
       const result = await captureSecuGenThumb();
       setThumbFile(result.file);
       setThumbPreview(result.dataUrl);
-      setThumbConsent(false); // force user to re-confirm consent for the new scan
+      setThumbConsent(false);
       toast.success('Thumb scanned successfully');
     } catch (err) {
       toast.error(
@@ -769,22 +803,21 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
     form.setValue(gKey(n, 'Enabled'), checked, { shouldDirty: true });
 
     if (!checked) {
-      // Never keep (or submit) data of an unticked guarantor
       form.setValue(gKey(n, 'Name'), '', { shouldDirty: true });
       form.setValue(gKey(n, 'Mobile'), '', { shouldDirty: true });
+      form.setValue(gKey(n, 'FatherName'), '', { shouldDirty: true });
+      form.setValue(gKey(n, 'CurrentAddress'), '', { shouldDirty: true });
+      form.setValue(gKey(n, 'PermanentAddress'), '', { shouldDirty: true });
       GUARANTOR_IMAGES.forEach((img) =>
         form.setValue(gKey(n, img.suffix), null, { shouldDirty: true })
       );
-      // Clear guarantor fingerprint too
       handleGClear(n);
     }
 
-    // Re-check right away so red boxes / save button update
     form.trigger(guarantorFieldNames(n));
   };
 
   const onToggle = (n, checked) => {
-    // Removing a SAVED guarantor deletes its stored documents → confirm first
     if (!checked && savedGuarantor(n)) {
       setRemoving(n);
       return;
@@ -801,7 +834,6 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
   const onSubmit = async (values) => {
     try {
-      // New customer fingerprint requires explicit consent
       if (thumbFile && !thumbConsent) {
         toast.error(
           'Please confirm customer consent before saving the fingerprint.'
@@ -809,7 +841,6 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
         return;
       }
 
-      // New guarantor fingerprints require consent
       for (const n of GUARANTOR_NUMBERS) {
         if (gThumb[n]?.file && !gThumb[n]?.consent) {
           toast.error(
@@ -819,10 +850,16 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
         }
       }
 
+      // Keep legacy "address" field in sync so older customerSchema still validates
+      const currentAddress = String(values.currentAddress || '').trim();
       const payload = {
         ...values,
         mobile: cleanMobile(values.mobile),
         status: String(values.status || 'Active').toLowerCase(),
+        currentAddress,
+        permanentAddress: String(values.permanentAddress || '').trim(),
+        fatherName: String(values.fatherName || '').trim(),
+        address: currentAddress, // alias for backend / old schema
       };
 
       // Attach customer fingerprint only when a NEW scan was performed
@@ -841,8 +878,11 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
         const name = String(values[gKey(n, 'Name')] || '').trim();
         const mobile = cleanMobile(values[gKey(n, 'Mobile')]);
+        const fatherName = String(values[gKey(n, 'FatherName')] || '').trim();
+        const currentAddress = String(values[gKey(n, 'CurrentAddress')] || '').trim();
+        const permanentAddress = String(values[gKey(n, 'PermanentAddress')] || '').trim();
 
-        // Start clean: disabled guarantor data is never submitted
+        // Start clean
         guarantorFieldNames(n).forEach((key) => delete payload[key]);
 
         if (enabled) {
@@ -854,34 +894,37 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
             !wasSaved ||
             name !== (saved.name || '') ||
             mobile !== (saved.mobile || '') ||
+            fatherName !== (saved.fatherName || '') ||
+            currentAddress !== (saved.currentAddress || '') ||
+            permanentAddress !== (saved.permanentAddress || '') ||
             hasNewImage ||
             hasNewThumb;
 
-          // Unchanged saved guarantor → send nothing, backend keeps it
           if (!changed) continue;
 
           touchesGuarantors = true;
           payload[gKey(n, 'Enabled')] = true;
           payload[gKey(n, 'Name')] = name;
           payload[gKey(n, 'Mobile')] = mobile;
+          payload[gKey(n, 'FatherName')] = fatherName;
+          payload[gKey(n, 'CurrentAddress')] = currentAddress;
+          payload[gKey(n, 'PermanentAddress')] = permanentAddress;
+
           GUARANTOR_IMAGES.forEach((img) => {
             payload[gKey(n, img.suffix)] = values[gKey(n, img.suffix)];
           });
 
-          // Guarantor fingerprint (new scan only)
           if (hasNewThumb) {
             touchesGBiometric = true;
             payload[gKey(n, 'ThumbImage')] = gThumb[n].file;
             payload[gKey(n, 'BiometricConsent')] = 'true';
           }
         } else if (wasSaved) {
-          // Ticked off by the user (and confirmed) → backend deletes it
           touchesGuarantors = true;
           payload[gKey(n, 'Enabled')] = false;
         }
       }
 
-      // Sensitive documents must never be queued in offline storage
       if (
         (touchesGuarantors || touchesGBiometric || thumbFile) &&
         !isBrowserOnline()
@@ -916,13 +959,13 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
       <AppModal
         open={open}
         onClose={onClose}
-        size="lg"
         title={editing ? 'Edit Customer' : 'Add Customer'}
         subtitle="Fields marked * are required."
         footer={
+          // Same simple footer pattern as DriverFormModal / CarFormModal
           <>
             {!canSave && !busy && (
-              <span className="mr-auto text-xs text-muted self-center">
+              <span className="mr-auto text-xs text-muted self-center hidden sm:inline">
                 {ready
                   ? 'Fill all required fields (*) to enable saving.'
                   : 'Loading customer details…'}
@@ -955,17 +998,20 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
           onSubmit={onSubmit}
           className="space-y-5"
         >
-          <div className="flex flex-wrap gap-5">
-            <FormImageUpload
-              name="photo"
-              label="Customer Photo"
-              round
-              width="w-28"
-              height="h-28"
-              hint="Face clearly visible"
-            />
+          {/* Photo + basic info – stacks cleanly on mobile */}
+          <div className="flex flex-col sm:flex-row gap-4 sm:gap-5">
+            <div className="shrink-0 self-center sm:self-start">
+              <FormImageUpload
+                name="photo"
+                label="Customer Photo"
+                round
+                width="w-28"
+                height="h-28"
+                hint="Face clearly visible"
+              />
+            </div>
 
-            <div className="flex-1 min-w-260 grid sm:grid-cols-2 gap-3 content-start">
+            <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-3 content-start">
               <FormInput
                 name="name"
                 label="Full Name"
@@ -974,6 +1020,11 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
                 className="sm:col-span-2"
               />
               <PhoneInput name="mobile" required />
+              <FormInput
+                name="fatherName"
+                label="Father Name"
+                placeholder="Father's name"
+              />
               <FormSelect
                 name="city"
                 label="City"
@@ -983,14 +1034,23 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
             </div>
           </div>
 
-          <FormInput
-            name="address"
-            label="Home Address"
-            required
-            placeholder="House 12, Street 4, DHA Phase 5"
-          />
+          {/* Addresses */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormInput
+              name="currentAddress"
+              label="Current Address"
+              required
+              placeholder="House 12, Street 4, DHA Phase 5"
+            />
+            <FormInput
+              name="permanentAddress"
+              label="Permanent Address"
+              placeholder="Permanent / family address"
+            />
+          </div>
 
-          <div className="grid sm:grid-cols-3 gap-3">
+          {/* CNIC / Licence / Type */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {locked ? (
               <div>
                 <label className="label">CNIC Number</label>
@@ -1023,7 +1083,8 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
             />
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          {/* Documents */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
             <FormImageUpload
               name="cnicFront"
               label="CNIC Front"

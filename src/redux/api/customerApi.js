@@ -25,15 +25,16 @@ const CUSTOMER_TAGS = [
 // CUSTOMER FIELDS
 // ======================================================
 
-// Guarantor request fields (must match the backend controller exactly):
-//   guarantor{1|2}Enabled / Name / Mobile  -> text
-//   guarantor{1|2}Photo / CnicFront / CnicBack -> image files
+// Guarantor request fields (must match the backend controller exactly)
 const GUARANTOR_NUMBERS = [1, 2];
 
 const GUARANTOR_TEXT_FIELDS = GUARANTOR_NUMBERS.flatMap((n) => [
   `guarantor${n}Enabled`,
   `guarantor${n}Name`,
   `guarantor${n}Mobile`,
+  `guarantor${n}FatherName`,
+  `guarantor${n}CurrentAddress`,
+  `guarantor${n}PermanentAddress`,
 ]);
 
 const GUARANTOR_IMAGE_FIELDS = GUARANTOR_NUMBERS.flatMap((n) => [
@@ -51,7 +52,10 @@ const CUSTOMER_TEXT_FIELDS = [
   "email",
   "gender",
   "type",
-  "address",
+  "fatherName",
+  "currentAddress",
+  "permanentAddress",
+  "address", // keep for backward compatibility if any old data still uses it
   "city",
   "cnic",
   "licenseNo",
@@ -72,7 +76,7 @@ const CUSTOMER_IMAGE_FIELDS = [
   "cnicFront",
   "cnicBack",
   "licenseImage",
-  "thumbImage",                // ← fingerprint image
+  "thumbImage",
   ...GUARANTOR_IMAGE_FIELDS,
 ];
 
@@ -185,6 +189,9 @@ function mapGuarantor(guarantor) {
     enabled: Boolean(g.enabled),
     name: g.name ?? "",
     mobile: g.mobile ?? "",
+    fatherName: g.fatherName ?? "",
+    currentAddress: g.currentAddress ?? "",
+    permanentAddress: g.permanentAddress ?? "",
     photo: g.photo ?? "",
     cnicFront: g.cnicFront ?? "",
     cnicBack: g.cnicBack ?? "",
@@ -218,13 +225,15 @@ function mapCustomer(customer) {
       customer.licenseNo ??
       customer.licenseNumber ??
       "",
+    fatherName: customer.fatherName ?? "",
+    currentAddress: customer.currentAddress ?? customer.address ?? "",
+    permanentAddress: customer.permanentAddress ?? "",
     // Fingerprint availability (never the encrypted payload)
     hasFingerprint: Boolean(customer.hasFingerprint),
     biometric: customer.biometric
       ? {
         available: Boolean(customer.biometric.available),
         scannedAt: customer.biometric.scannedAt ?? null,
-        // Only present for authorised users on detail responses
         thumbImage: customer.biometric.thumbImage || null,
       }
       : null,

@@ -122,19 +122,37 @@ export const customerSchema = z.object({
   name: req('Please enter the customer name')
     .min(3, 'Name is too short'),
 
-  mobile: z.string().regex(
-    MOBILE_RE,
-    'Please enter a valid mobile number (0300-1234567)'
-  ),
+  // Accepts 03001234567 or 0300-1234567
+  mobile: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s-]/g, ''))
+    .refine(
+      (v) => /^(?:\+92|0092|92|0)?3\d{9}$/.test(v),
+      'Please enter a valid mobile number (0300-1234567)'
+    ),
 
-  address: req('Please enter the home address'),
+  fatherName: optionalStr,
+
+  currentAddress: req('Please enter the current address'),
+
+  permanentAddress: optionalStr,
+
+  // keep for backward compatibility
+  address: optionalStr,
+
   city: optionalStr,
   type: optionalStr,
 
-  cnic: z.string().regex(
-    CNIC_RE,
-    'Please enter a valid CNIC (35202-1234567-1)'
-  ),
+  // Accepts 3520212345671 or 35202-1234567-1
+  cnic: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s-]/g, ''))
+    .refine(
+      (v) => /^\d{13}$/.test(v),
+      'Please enter a valid CNIC (35202-1234567-1)'
+    ),
 
   licenseNo: optionalStr,
 

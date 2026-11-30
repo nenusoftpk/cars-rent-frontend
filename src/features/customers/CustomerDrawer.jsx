@@ -35,7 +35,6 @@ const SectionTitle = ({ children }) => (
   <h4 className="text-sm font-extrabold">{children}</h4>
 );
 
-// One document image. Click opens the full-size image in a new tab.
 function DocImage({ label, url, locked }) {
   const [failed, setFailed] = useState(false);
 
@@ -94,6 +93,11 @@ function GuarantorCard({ n, g, canView }) {
       <div className="grid sm:grid-cols-2 gap-2">
         <Info label="Full Name">{g.name}</Info>
         <Info label="Mobile Number">{g.mobile}</Info>
+        <Info label="Father Name">{g.fatherName}</Info>
+        <Info label="Current Address">{g.currentAddress}</Info>
+        <div className="sm:col-span-2">
+          <Info label="Permanent Address">{g.permanentAddress}</Info>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -274,9 +278,11 @@ export default function CustomerDrawer({ id, onClose, onEdit }) {
         .filter((x) => x.g?.enabled)
     : [];
 
-  const fullAddress = c
-    ? [c.address, c.city].filter(Boolean).join(', ')
-    : '';
+  // Prefer the new address fields, fall back to old "address" for legacy records
+  const currentAddress = c?.currentAddress || c?.address || '';
+  const permanentAddress = c?.permanentAddress || '';
+  const displayLocation = [currentAddress, c?.city].filter(Boolean).join(', ');
+
   const cap = (v) =>
     v ? String(v).charAt(0).toUpperCase() + String(v).slice(1) : '';
 
@@ -358,7 +364,7 @@ export default function CustomerDrawer({ id, onClose, onEdit }) {
                 </p>
                 <p className="text-sm text-muted flex items-center gap-1.5">
                   <MapPin size={14} />
-                  {fullAddress}
+                  {displayLocation || '-'}
                 </p>
               </div>
               {can('customers:edit') && (
@@ -419,12 +425,13 @@ export default function CustomerDrawer({ id, onClose, onEdit }) {
               ]}
             />
 
-            {/* ---------- Details: all info + all customer documents ---------- */}
+            {/* ---------- Details ---------- */}
             {tab === 'details' && (
               <div className="space-y-5">
                 <div className="grid sm:grid-cols-2 gap-2">
                   <Info label="Full Name">{c.name}</Info>
                   <Info label="Customer Code">{c.customerCode}</Info>
+                  <Info label="Father Name">{c.fatherName}</Info>
                   <Info label="Mobile Number">{c.mobile}</Info>
                   <Info label="Alternate Phone">{c.alternatePhone}</Info>
                   <Info label="CNIC Number">
@@ -454,8 +461,12 @@ export default function CustomerDrawer({ id, onClose, onEdit }) {
                     {c.licenseExpiry ? fmtDate(c.licenseExpiry) : ''}
                   </Info>
                   <div className="sm:col-span-2">
-                    <Info label="Address">{fullAddress}</Info>
+                    <Info label="Current Address">{currentAddress}</Info>
                   </div>
+                  <div className="sm:col-span-2">
+                    <Info label="Permanent Address">{permanentAddress}</Info>
+                  </div>
+                  <Info label="City">{c.city}</Info>
                   {c.openingBalance !== undefined &&
                     c.openingBalance !== null && (
                       <Info label="Opening Balance">
@@ -484,7 +495,6 @@ export default function CustomerDrawer({ id, onClose, onEdit }) {
                   </div>
                 </div>
 
-                {/* Fingerprint status + preview */}
                 <FingerprintCard
                   customer={c}
                   canView={canViewSensitive}
