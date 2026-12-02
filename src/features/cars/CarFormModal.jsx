@@ -49,6 +49,8 @@ const EMPTY = {
   odometer: 0,
   dailyRate: '',
   hourlyRate: 0,
+  perKmRate: 0,
+  perMileRate: 0,
   insuranceExpiry: '',
   tokenExpiry: '',
   registrationExpiry: '',
@@ -57,6 +59,13 @@ const EMPTY = {
   image: null,
   registrationDoc: null,
   insuranceDoc: null,
+
+  // ---------- Commission / Ownership ----------
+  ownershipType: 'business_owned',
+  ownerName: '',
+  ownerMobile: '',
+  ownerAddress: '',
+  businessPercentage: 25,
 };
 
 // Map every field to its tab so validation jumps to the correct tab
@@ -71,8 +80,15 @@ const TAB_OF = {
   seats: 'basic',
   odometer: 'basic',
   status: 'basic',
+  ownershipType: 'basic',
+  ownerName: 'basic',
+  ownerMobile: 'basic',
+  ownerAddress: 'basic',
+  businessPercentage: 'basic',
   dailyRate: 'pricing',
   hourlyRate: 'pricing',
+  perKmRate: 'pricing',
+  perMileRate: 'pricing',
   insuranceExpiry: 'documents',
   tokenExpiry: 'documents',
   registrationExpiry: 'documents',
@@ -106,9 +122,14 @@ const TAB_FIELDS = {
     'seats',
     'odometer',
     'status',
+    'ownershipType',
+    'ownerName',
+    'ownerMobile',
+    'ownerAddress',
+    'businessPercentage',
     'image',
   ],
-  pricing: ['dailyRate', 'hourlyRate'],
+  pricing: ['dailyRate', 'hourlyRate', 'perKmRate', 'perMileRate'],
   documents: [
     'insuranceExpiry',
     'tokenExpiry',
@@ -168,6 +189,7 @@ export default function CarFormModal({ open, car, onClose }) {
   });
 
   const brandValue = form.watch('brand');
+  const ownershipType = form.watch('ownershipType');
   const busy = adding || saving;
   const stepIndex = TAB_ORDER.indexOf(tab);
   const isLastStep = stepIndex === TAB_ORDER.length - 1;
@@ -200,6 +222,8 @@ export default function CarFormModal({ open, car, onClose }) {
       plate: car?.plate || car?.numberPlate || '',
       dailyRate: car?.dailyRate ?? car?.dailyRent ?? '',
       hourlyRate: car?.hourlyRate ?? car?.hourlyRent ?? 0,
+      perKmRate: car?.perKmRate ?? car?.perKmRent ?? 0,
+      perMileRate: car?.perMileRate ?? car?.perMileRent ?? 0,
       fuel: car?.fuel || car?.fuelType || 'Petrol',
       seats: car?.seats ?? car?.seatingCapacity ?? 5,
       image: car?.image || car?.images?.[0] || null,
@@ -214,6 +238,16 @@ export default function CarFormModal({ open, car, onClose }) {
       model: car?.model || '',
       year: car?.year || new Date().getFullYear(),
       color: car?.color || 'White',
+
+      // ---------- Commission / Ownership ----------
+      ownershipType: car?.ownershipType || 'business_owned',
+      ownerName: car?.ownerName || car?.carOwner?.name || '',
+      ownerMobile: car?.ownerMobile || car?.carOwner?.mobile || '',
+      ownerAddress: car?.ownerAddress || car?.carOwner?.address || '',
+      businessPercentage:
+        car?.businessPercentage ??
+        car?.commissionSettings?.businessPercentage ??
+        25,
     });
   }, [open, car]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -257,11 +291,20 @@ export default function CarFormModal({ open, car, onClose }) {
       odometer: values.odometer,
       dailyRate: values.dailyRate,
       hourlyRate: values.hourlyRate,
+      perKmRate: values.perKmRate,
+      perMileRate: values.perMileRate,
       insuranceExpiry: values.insuranceExpiry,
       tokenExpiry: values.tokenExpiry,
       registrationExpiry: values.registrationExpiry,
       nextServiceDate: values.nextServiceDate,
       nextOilChangeDate: values.nextOilChangeDate,
+
+      // ---------- Commission / Ownership ----------
+      ownershipType: values.ownershipType || 'business_owned',
+      ownerName: values.ownerName || '',
+      ownerMobile: values.ownerMobile || '',
+      ownerAddress: values.ownerAddress || '',
+      businessPercentage: Number(values.businessPercentage) || 25,
     };
 
     let saved;
@@ -427,7 +470,6 @@ export default function CarFormModal({ open, car, onClose }) {
       title={editing ? 'Edit Car' : 'Add Car'}
       subtitle="Fields marked * are required. Complete each step to continue."
       footer={
-        // Same simple footer pattern as DriverFormModal
         <>
           {stepIndex > 0 ? (
             <button
@@ -490,7 +532,7 @@ export default function CarFormModal({ open, car, onClose }) {
       >
         {/* ---------- BASIC ---------- */}
         <div className={tab === 'basic' ? 'space-y-4' : 'hidden'}>
-          {/* Photo + core fields – same pattern as DriverFormModal */}
+          {/* Photo + core fields */}
           <div className="flex flex-col sm:flex-row gap-4 sm:gap-5">
             <div className="shrink-0 self-center sm:self-start">
               <FormImageUpload
@@ -598,7 +640,7 @@ export default function CarFormModal({ open, car, onClose }) {
             />
           </div>
 
-          {/* Status – wrapped so radio options cannot force overflow */}
+          {/* Status */}
           <div className="min-w-0 overflow-x-auto">
             <FormRadioGroup
               name="status"
@@ -611,6 +653,61 @@ export default function CarFormModal({ open, car, onClose }) {
             “Booked” and “On Rent” are set automatically when you book or issue
             a car. Use “Under Repair” to stop bookings.
           </p>
+
+          {/* ---------- OWNERSHIP / COMMISSION ---------- */}
+          <div className="space-y-3 pt-2 border-t border-line">
+            <FormRadioGroup
+              name="ownershipType"
+              label="Car Ownership"
+              required
+              options={[
+                { value: 'business_owned', label: 'Business Owned' },
+                { value: 'commission', label: 'Commission / Third-Party' },
+              ]}
+            />
+
+            {ownershipType === 'commission' && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+                <p className="text-sm font-semibold text-amber-800">
+                  Owner Details (required for commission cars)
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormInput
+                    name="ownerName"
+                    label="Owner Full Name"
+                    required
+                    placeholder="e.g. Ali Khan"
+                  />
+                  <FormInput
+                    name="ownerMobile"
+                    label="Owner Mobile"
+                    required
+                    placeholder="03XX-XXXXXXX"
+                  />
+                </div>
+
+                <FormInput
+                  name="ownerAddress"
+                  label="Owner Address"
+                  placeholder="Optional"
+                />
+
+                <MoneyInput
+                  name="businessPercentage"
+                  label="Business Commission %"
+                  required
+                  suffix="%"
+                  hint="Owner will automatically receive the remaining percentage"
+                />
+
+                <p className="text-xs text-muted">
+                  Example: If Business Commission is 25%, the owner will get 75%
+                  of the net profit after eligible expenses.
+                </p>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* ---------- PRICING ---------- */}
@@ -625,6 +722,16 @@ export default function CarFormModal({ open, car, onClose }) {
             name="hourlyRate"
             label="Rent Per Hour"
             hint="Optional – used for hourly bookings"
+          />
+          <MoneyInput
+            name="perKmRate"
+            label="Rent Per KM"
+            hint="Optional – used for distance-based bookings"
+          />
+          <MoneyInput
+            name="perMileRate"
+            label="Rent Per Mile"
+            hint="Optional – used for mile-based bookings"
           />
         </div>
 

@@ -234,9 +234,8 @@ function GuarantorSection({
 }) {
   return (
     <div
-      className={`rounded-xl border p-3 sm:p-4 transition-colors ${
-        enabled ? 'border-primary/40 bg-primary/[0.03]' : 'border-line bg-soft'
-      }`}
+      className={`rounded-xl border p-3 sm:p-4 transition-colors ${enabled ? 'border-primary/40 bg-primary/[0.03]' : 'border-line bg-soft'
+        }`}
     >
       <label className="flex items-center gap-2.5 cursor-pointer select-none">
         <input
@@ -1025,12 +1024,27 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
                 label="Father Name"
                 placeholder="Father's name"
               />
-              <FormSelect
-                name="city"
-                label="City"
-                options={CITIES}
-                placeholder="Select city"
-              />
+              {/* City – typeable + dropdown suggestions */}
+              <div>
+                <FormInput
+                  name="city"
+                  label="City"
+                  placeholder="Type or select city"
+                  list="city-list"          // links to the datalist
+                  autoComplete="off"
+                />
+                <datalist id="city-list">
+                  {CITIES.map((city) => {
+                    const value = typeof city === 'string' ? city : city.value ?? city.label;
+                    const label = typeof city === 'string' ? city : city.label ?? city.value;
+                    return (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    );
+                  })}
+                </datalist>
+              </div>
             </div>
           </div>
 

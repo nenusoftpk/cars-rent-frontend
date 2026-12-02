@@ -2,6 +2,7 @@
  * src/redux/api/carApi.js
  *
  * Full online + offline support for cars.
+ * Updated for Third-Party Car Commission System.
  *
  * - List / get / create / update / delete work offline via baseApi + offlineAdapter
  * - Stats & availability have high-quality local fallbacks
@@ -32,6 +33,7 @@ const CAR_TAGS = [
   "Reminders",
   "Documents",
   "Profits",
+  "Ledger",
 ];
 
 /* ------------------------------------------------------------------ */
@@ -77,11 +79,35 @@ const dateOnly = (v) => {
   return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
 };
 
+const money = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
 /** backend car → frontend car */
 export function mapCar(c) {
   if (!c) return c;
+
   const raw = statusEnum(c.status);
   const images = Array.isArray(c.images) ? c.images : [];
+
+  // ---------- Ownership / Commission ----------
+  const ownershipType = c.ownershipType || "business_owned";
+  const isCommission = ownershipType === "commission";
+
+  const businessPercentage = money(
+    c.businessPercentage ??
+    c.commissionSettings?.businessPercentage ??
+    25
+  );
+
+  const ownerPercentage = isCommission
+    ? money(100 - businessPercentage)
+    : 0;
+
+  const carOwner = {
+    name: c.ownerName ?? c.carOwner?.name ?? "",
+    mobile: c.ownerMobile ?? c.carOwner?.mobile ?? "",
+    address: c.ownerAddress ?? c.carOwner?.address ?? "",
+  };
+
   return {
     ...c,
     id: c.id || c._id,
@@ -92,6 +118,8 @@ export function mapCar(c) {
     seats: c.seats ?? c.seatingCapacity ?? 0,
     dailyRate: c.dailyRate ?? c.dailyRent ?? 0,
     hourlyRate: c.hourlyRate ?? c.hourlyRent ?? 0,
+    perKmRate: c.perKmRate ?? c.perKmRent ?? 0,     // ← add
+    perMileRate: c.perMileRate ?? c.perMileRent ?? 0, // ← add
     odometer: c.odometer ?? 0,
     image: c.image || images[0] || "",
     images,
@@ -107,6 +135,25 @@ export function mapCar(c) {
     manualStatus: ["available", "maintenance", "out_of_service"].includes(raw)
       ? STATUS_LABEL[raw]
       : "Available",
+
+    // ---------- Commission fields (always present) ----------
+    ownershipType,
+    isCommission,
+    carOwner,
+    ownerName: carOwner.name,
+    ownerMobile: carOwner.mobile,
+    ownerAddress: carOwner.address,
+    businessPercentage,
+    ownerPercentage,
+    commissionSettings: {
+      businessPercentage,
+      ownerPercentage,
+      commissionType:
+        c.commissionSettings?.commissionType ||
+        c.commissionType ||
+        "per_booking",
+    },
+
     // Offline markers (harmless online)
     _offline: c._offline || false,
     _pendingSync: c._pendingSync || false,
@@ -129,25 +176,43 @@ function mapCarBody(v = {}) {
   const put = (k, val) => {
     if (val !== undefined) out[k] = val;
   };
-  const num = (x) => (x === "" || x === null || x === undefined ? undefined : Number(x));
+  const num = (x) =>
+    x === "" || x === null || x === undefined ? undefined : Number(x);
   const date = (x) => (x === undefined ? undefined : dateOnly(x) || null);
-  const text = (x) => (x === undefined || x === null ? undefined : String(x).trim());
+  const text = (x) =>
+    x === undefined || x === null ? undefined : String(x).trim();
 
   const brand = text(v.brand);
   const model = text(v.model);
   put("brand", brand);
   put("model", model);
   // the form has no "name" field – the backend requires one
-  put("name", text(v.name) || (brand && model ? `${brand} ${model}` : undefined));
+  put(
+    "name",
+    text(v.name) || (brand && model ? `${brand} ${model}` : undefined)
+  );
   put("year", num(v.year));
-  put("numberPlate", v.plate !== undefined ? String(v.plate).trim().toUpperCase() : undefined);
+  put(
+    "numberPlate",
+    v.plate !== undefined ? String(v.plate).trim().toUpperCase() : undefined
+  );
   put("color", text(v.color));
-  put("fuelType", v.fuel !== undefined ? String(v.fuel).toLowerCase() : undefined);
-  put("transmission", v.transmission !== undefined ? String(v.transmission).toLowerCase() : undefined);
+  put(
+    "fuelType",
+    v.fuel !== undefined ? String(v.fuel).toLowerCase() : undefined
+  );
+  put(
+    "transmission",
+    v.transmission !== undefined
+      ? String(v.transmission).toLowerCase()
+      : undefined
+  );
   put("seatingCapacity", num(v.seats));
   put("odometer", num(v.odometer));
   put("dailyRent", num(v.dailyRate));
   put("hourlyRent", v.hourlyRate === "" ? 0 : num(v.hourlyRate));
+  put("perKmRent", v.perKmRate === "" ? 0 : num(v.perKmRate));   // ← add this
+  put("perMileRent", v.perMileRate === "" ? 0 : num(v.perMileRate)); // ← add this
 
   put("insuranceExpiry", date(v.insuranceExpiry));
   put("registrationExpiry", date(v.registrationExpiry));
@@ -158,14 +223,66 @@ function mapCarBody(v = {}) {
   // "Booked" / "On Rent" are set by the system, never by the form.
   if (v.status !== undefined) {
     const s = statusEnum(v.status);
-    if (["available", "maintenance", "out_of_service"].includes(s)) out.status = s;
+    if (["available", "maintenance", "out_of_service"].includes(s)) {
+      out.status = s;
+    }
+  }
+
+  // ---------- Ownership / Commission ----------
+  if (v.ownershipType !== undefined) {
+    const type = toEnum(v.ownershipType);
+    out.ownershipType =
+      type === "commission" || type === "third_party" || type === "owner"
+        ? "commission"
+        : "business_owned";
+  }
+
+  // Accept both nested object and flat fields from the form
+  const ownerName = text(v.ownerName ?? v.carOwner?.name);
+  const ownerMobile = text(v.ownerMobile ?? v.carOwner?.mobile);
+  const ownerAddress = text(v.ownerAddress ?? v.carOwner?.address);
+
+  if (
+    ownerName !== undefined ||
+    ownerMobile !== undefined ||
+    ownerAddress !== undefined
+  ) {
+    out.carOwner = {
+      name: ownerName || "",
+      mobile: ownerMobile || "",
+      address: ownerAddress || "",
+    };
+  }
+
+  // businessPercentage (accept flat or nested)
+  const bp =
+    v.businessPercentage ??
+    v.commissionSettings?.businessPercentage ??
+    undefined;
+
+  if (bp !== undefined) {
+    const percentage = Math.max(0, Math.min(100, Number(bp) || 25));
+    out.commissionSettings = {
+      businessPercentage: percentage,
+      // commissionType can also be sent if the UI supports it
+      ...(v.commissionType || v.commissionSettings?.commissionType
+        ? {
+          commissionType:
+            v.commissionType || v.commissionSettings?.commissionType,
+        }
+        : {}),
+    };
   }
 
   // image / registrationDoc / insuranceDoc are uploaded separately (multipart).
   return out;
 }
 
-const SORT_FIELD = { dailyRate: "dailyRent", hourlyRate: "hourlyRent", plate: "numberPlate" };
+const SORT_FIELD = {
+  dailyRate: "dailyRent",
+  hourlyRate: "hourlyRent",
+  plate: "numberPlate",
+};
 
 /** list params used by the UI → backend query names */
 function mapCarParams(p = {}) {
@@ -185,6 +302,9 @@ function mapCarParams(p = {}) {
   if (q.fuel) {
     q.fuelType = String(q.fuel).toLowerCase();
     delete q.fuel;
+  }
+  if (q.ownershipType) {
+    q.ownershipType = toEnum(q.ownershipType);
   }
   if (q.sort) {
     const [f, d] = String(q.sort).split(":");
@@ -227,6 +347,8 @@ async function localCarStats(api) {
         onRent: 0,
         repair: 0,
         outOfService: 0,
+        businessOwnedCars: 0,
+        commissionCars: 0,
         _offline: true,
       },
     };
@@ -250,6 +372,8 @@ async function localCarStats(api) {
         onRent: 0,
         repair: 0,
         outOfService: 0,
+        businessOwnedCars: 0,
+        commissionCars: 0,
         _offline: true,
       },
     };
@@ -263,6 +387,8 @@ async function localCarStats(api) {
     onRent: 0,
     repair: 0,
     outOfService: 0,
+    businessOwnedCars: 0,
+    commissionCars: 0,
     _offline: true,
   };
 
@@ -273,6 +399,12 @@ async function localCarStats(api) {
     else if (s === "on_rent") stats.onRent += 1;
     else if (s === "maintenance") stats.repair += 1;
     else if (s === "out_of_service") stats.outOfService += 1;
+
+    if (c.ownershipType === "commission" || c.isCommission) {
+      stats.commissionCars += 1;
+    } else {
+      stats.businessOwnedCars += 1;
+    }
   }
 
   return { data: stats };
@@ -298,7 +430,8 @@ async function localCarAvailability(args, api) {
     return {
       data: {
         available: true,
-        message: "Unable to verify availability offline. Will be re-checked on sync.",
+        message:
+          "Unable to verify availability offline. Will be re-checked on sync.",
         provisional: true,
         _offline: true,
       },
@@ -347,7 +480,8 @@ async function localCarAvailability(args, api) {
     return {
       data: {
         available: true,
-        message: "Unable to verify availability offline. Will be re-checked on sync.",
+        message:
+          "Unable to verify availability offline. Will be re-checked on sync.",
         provisional: true,
         _offline: true,
       },
@@ -433,6 +567,8 @@ export const carApi = baseApi.injectEndpoints({
                 onRent: n(s.onRentCars, s.on_rent),
                 repair: n(s.underRepairCars, s.maintenance),
                 outOfService: n(s.out_of_service),
+                businessOwnedCars: n(s.businessOwnedCars),
+                commissionCars: n(s.commissionCars),
               },
             };
           }
@@ -528,8 +664,10 @@ export const carApi = baseApi.injectEndpoints({
       query: ({ id, files }) => {
         const formData = new FormData();
         (Array.isArray(files) ? files : [files]).forEach((f) => {
-          const blob = f instanceof Blob ? f : f?.file instanceof Blob ? f.file : null;
-          if (blob) formData.append("images", blob, blob.name || "car-photo.jpg");
+          const blob =
+            f instanceof Blob ? f : f?.file instanceof Blob ? f.file : null;
+          if (blob)
+            formData.append("images", blob, blob.name || "car-photo.jpg");
         });
         return {
           url: `/cars/${id}/images`,
@@ -582,11 +720,7 @@ export const carApi = baseApi.injectEndpoints({
           body: payload,
         };
       },
-      // When offline, baseApi will not match /cars/:id/status
-      // (segments > 2). We therefore also support a plain
-      // update path for the three manual statuses.
       async onQueryStarted({ id, status }, { dispatch, queryFulfilled }) {
-        // Optimistic update is optional; kept simple for safety.
         try {
           await queryFulfilled;
         } catch {
@@ -606,7 +740,14 @@ export const carApi = baseApi.injectEndpoints({
 
     getCarFinancials: builder.query({
       query: (id) => `/cars/${id}/financials`,
-      providesTags: ["Cars", "Payments", "Expenses", "Reports", "Profits"],
+      providesTags: [
+        "Cars",
+        "Payments",
+        "Expenses",
+        "Reports",
+        "Profits",
+        "Ledger",
+      ],
     }),
 
     getCarServiceRecords: builder.query({

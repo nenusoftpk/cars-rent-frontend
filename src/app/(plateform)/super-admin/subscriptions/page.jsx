@@ -102,28 +102,55 @@ export default function PlatformSubscriptionsPage() {
     });
   };
 
-  const onSubmit = async (values) => {
-    if (!editItem) return;
 
-    const businessId =
-      editItem.businessId ||
-      editItem.business?.id ||
-      editItem.business?._id ||
-      editItem.id;
+const onSubmit = async (values) => {
+  if (!editItem) return;
 
-    try {
-      await updateSub({
-        businessId,
-        ...values,
-        endDate: values.plan === 'lifetime' ? null : values.endDate || null,
-      }).unwrap();
+  // Extract Business ID from either populated or normal data
+  const businessId =
+    editItem.businessId?._id?.toString() ||
+    editItem.businessId?.toString?.() ||
+    editItem.business?.id?.toString() ||
+    editItem.business?._id?.toString();
 
-      toast.success('Subscription updated successfully');
-      setEditItem(null);
-    } catch (e) {
-      toast.error(errorMessage(e));
-    }
+  // Validate MongoDB ObjectId
+  if (!businessId || !/^[0-9a-fA-F]{24}$/.test(businessId)) {
+    toast.error("Invalid business ID. Please refresh and try again.");
+
+    console.error("Invalid subscription data:", editItem);
+
+    return;
+  }
+
+  // Prepare clean request payload
+  const payload = {
+    businessId: String(businessId),
+    plan: String(values.plan),
+    status: String(values.status),
+    paymentStatus: String(values.paymentStatus),
+    startDate: values.startDate || null,
+    endDate:
+      values.plan === "lifetime"
+        ? null
+        : values.endDate || null,
+    notes: String(values.notes || ""),
   };
+
+  try {
+    console.log("Subscription update payload:", payload);
+
+    await updateSub(payload).unwrap();
+
+    toast.success("Subscription updated successfully");
+
+    setEditItem(null);
+  } catch (e) {
+    console.error("Subscription update failed:", e);
+
+    toast.error(errorMessage(e));
+  }
+};
+
 
   const items = data?.items || [];
 

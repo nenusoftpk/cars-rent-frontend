@@ -58,7 +58,7 @@ function toInspectionFormData(body = {}) {
   add("notes", body.notes);
   add("condition", body.condition);
 
-  // return-only charges (0 is a valid value, so only skip empty)
+  // return-only charges
   add("damageCharges", body.damageCharges ?? body.damageCharge);
   add("extraKmCharges", body.extraKmCharges);
   add("lateCharges", body.lateCharges);
@@ -68,6 +68,11 @@ function toInspectionFormData(body = {}) {
   add("markUnderRepair", body.markUnderRepair);
   add("repairReason", body.repairReason);
   add("expectedRepairCompletionDate", body.expectedRepairCompletionDate);
+
+  // ✅ CRITICAL: send checklist as JSON string
+  if (Array.isArray(body.checklist) && body.checklist.length > 0) {
+    fd.append("checklist", JSON.stringify(body.checklist));
+  }
 
   const photos = body.photos ?? body.files ?? [];
   (Array.isArray(photos) ? photos : [photos])
@@ -309,63 +314,45 @@ export const carInspectionApi = baseApi.injectEndpoints({
     // --------------------------------------------------
     // INSPECTIONS FOR A BOOKING (offline-capable)
     // --------------------------------------------------
-    getBookingInspections: builder.query({
-      async queryFn(bookingId, api, _extraOptions, baseQuery) {
-        if (isBrowserOnline()) {
-          const result = await baseQuery({
-            url: `/inspections/booking/${bookingId}`,
-          });
+getBookingInspections: builder.query({
+  async queryFn(bookingId, api, _extraOptions, baseQuery) {
+    if (isBrowserOnline()) {
+      const result = await baseQuery({
+        url: `/inspections/booking/${bookingId}`,
+      });
 
-          if (!result.error) {
-            const body = unwrap(result.data) || result.data;
-            // Backend may return array or { items: [...] }
-            const list = Array.isArray(body)
-              ? body
-              : body?.items || body?.inspections || [];
-            return {
-              data: list.map(mapInspection),
-            };
-          }
+      if (!result.error) {
+        const body = unwrap(result.data) || result.data || {};
 
-          if (!isNetworkFailure(result.error)) {
-            return { error: result.error };
-          }
+        // Backend returns { issue, returnInfo }  OR sometimes an array
+        if (body.issue || body.returnInfo) {
+          return {
+            data: {
+              issue: body.issue ? mapInspection(body.issue) : null,
+              returnInfo: body.returnInfo ? mapInspection(body.returnInfo) : null,
+              distanceTravelled: body.distanceTravelled ?? null,
+            },
+          };
         }
 
-        // Offline fallback – filter local inspections by bookingId
-        const state = api.getState();
-        const auth = state?.auth || {};
-        const user = auth.user || {};
-        const businessId =
-          auth.businessId ||
-          user.businessId ||
-          user.business?._id ||
-          user.business?.id ||
-          null;
-
-        if (!businessId || user.role !== "admin") {
-          return { data: [] };
-        }
-
-        const result = await executeOffline({
-          action: "list",
-          entity: "inspection",
-          businessId: String(businessId),
-          params: { bookingId, limit: 50 },
-          accessFilter: (r) => String(r.businessId) === String(businessId),
-          mapper: mapInspection,
-        });
-
-        if (result.error) return { data: [] };
-
+        // Fallback for array shape
+        const list = Array.isArray(body)
+          ? body
+          : body?.items || body?.inspections || [];
         return {
-          data: (result.data?.items || []).filter(
-            (i) => String(i.bookingId) === String(bookingId)
-          ),
+          data: list.map(mapInspection),
         };
-      },
-      providesTags: ["Inspections", "Bookings"],
-    }),
+      }
+
+      if (!isNetworkFailure(result.error)) {
+        return { error: result.error };
+      }
+    }
+
+    // ... keep your existing offline fallback ...
+  },
+  providesTags: ["Inspections", "Bookings"],
+}),
 
     // --------------------------------------------------
     // SINGLE INSPECTION BY BOOKING + TYPE (offline-capable)

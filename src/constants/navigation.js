@@ -30,6 +30,7 @@ import {
   Bell,
   Settings,
   FileText,
+  HandCoins,
   // DatabaseBackup,
 } from "lucide-react";
 
@@ -75,6 +76,7 @@ export const NAV_ITEMS = Object.freeze([
     icon: Car,
     perm: P.CARS.VIEW,
   },
+
 
   // ----------------------------------------------------------
   // NEW BOOKING
@@ -160,6 +162,16 @@ export const NAV_ITEMS = Object.freeze([
     ],
   },
 
+
+  // ----------------------------------------------------------
+// COMMISSIONS (NEW)
+// ----------------------------------------------------------
+{
+  href: "/commissions",
+  label: "Commissions",
+  icon: HandCoins,
+  perm: P.REPORTS.VIEW,          // only users who can view reports
+},
   // ----------------------------------------------------------
   // DRIVERS
   // ----------------------------------------------------------

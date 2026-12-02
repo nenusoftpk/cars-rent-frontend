@@ -162,29 +162,76 @@ export const customerSchema = z.object({
   licenseImage: optionalImage,
 });
 
-export const carSchema = z.object({
-  brand: req('Please select the brand'),
-  model: req('Please select the model'),
-  year: z.coerce.number().min(1990, 'Enter a valid year').max(new Date().getFullYear() + 1, 'Enter a valid year'),
-  plate: z.string().trim().toUpperCase().regex(PLATE_RE, 'Please enter a valid number plate (LHR-1234)'),
-  color: optionalStr,
-  fuel: req('Please select fuel type'),
-  transmission: req('Please select transmission'),
-  seats: z.coerce.number().min(2).max(15),
-  status: z.enum(['Available', 'Booked', 'On Rent', 'Under Repair', 'Out of Service']),
-  odometer: money('Odometer'),
-  dailyRate: money('Daily rent').min(1, 'Please enter the daily rent'),
-  hourlyRate: money('Hourly rent'),
-  insuranceExpiry: optionalStr,
-  tokenExpiry: optionalStr,
-  registrationExpiry: optionalStr,
-  nextServiceDate: optionalStr,
-  nextOilChangeDate: optionalStr,
-  // Optional uploads: accept "", null, undefined, existing URL, or a newly picked File/Blob
-  image: optionalUpload,
-  registrationDoc: optionalUpload,
-  insuranceDoc: optionalUpload,
-});
+export const carSchema = z
+  .object({
+    brand: req('Please select the brand'),
+    model: req('Please select the model'),
+    year: z.coerce
+      .number()
+      .min(1990, 'Enter a valid year')
+      .max(new Date().getFullYear() + 1, 'Enter a valid year'),
+    plate: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(PLATE_RE, 'Please enter a valid number plate (LHR-1234)'),
+    color: optionalStr,
+    fuel: req('Please select fuel type'),
+    transmission: req('Please select transmission'),
+    seats: z.coerce.number().min(2).max(15),
+    status: z.enum([
+      'Available',
+      'Booked',
+      'On Rent',
+      'Under Repair',
+      'Out of Service',
+    ]),
+    odometer: money('Odometer'),
+    dailyRate: money('Daily rent').min(1, 'Please enter the daily rent'),
+    hourlyRate: money('Hourly rent'),
+    perKmRate: money('Per KM rent'),      // ← add
+perMileRate: money('Per Mile rent'),  // ← add
+    insuranceExpiry: optionalStr,
+    tokenExpiry: optionalStr,
+    registrationExpiry: optionalStr,
+    nextServiceDate: optionalStr,
+    nextOilChangeDate: optionalStr,
+    image: optionalUpload,
+    registrationDoc: optionalUpload,
+    insuranceDoc: optionalUpload,
+
+    // ---------- Ownership / Commission ----------
+    ownershipType: z
+      .enum(['business_owned', 'commission'])
+      .default('business_owned'),
+    ownerName: optionalStr,
+    ownerMobile: optionalStr,
+    ownerAddress: optionalStr,
+    businessPercentage: z.coerce
+      .number()
+      .min(0, 'Percentage cannot be negative')
+      .max(100, 'Percentage cannot exceed 100')
+      .optional()
+      .default(25),
+  })
+  .superRefine((data, ctx) => {
+    if (data.ownershipType === 'commission') {
+      if (!data.ownerName || data.ownerName.trim().length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Owner name is required for commission cars',
+          path: ['ownerName'],
+        });
+      }
+      if (!data.ownerMobile || data.ownerMobile.trim().length < 7) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Owner mobile is required for commission cars',
+          path: ['ownerMobile'],
+        });
+      }
+    }
+  });
 
 export const serviceSchema = z.object({
   category: req('Please select a type'), date: req('Please select the date'), details: req('Please enter what was done'),

@@ -293,6 +293,13 @@ function mapBookingBody(b = {}) {
   put("pickupDate", toIso(b.pickupAt ?? b.pickupDate));
   put("returnDate", toIso(b.returnAt ?? b.returnDate));
   put("rentType", b.rateType ?? b.rentType);
+  put("rentType", b.rateType ?? b.rentType);
+
+  // Critical for km / miles bookings
+  const units = b.rentalUnits ?? b.units ?? b.distance;
+  if (units !== undefined && units !== null && units !== "") {
+    out.rentalUnits = Number(units);
+  }
 
   if (b.pickupLocation !== undefined) out.pickupLocation = b.pickupLocation;
   if (b.returnLocation !== undefined) {

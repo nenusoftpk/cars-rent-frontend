@@ -122,11 +122,16 @@ export default function IncomeExpensesPage() {
   const es = stats.data || {};
   const totalExpense = pick(es, ['totalExpenses', 'totalExpense', 'totalAmount', 'total', 'amount'], undefined);
   const recordCount = pick(es, ['count', 'totalCount', 'totalRecords', 'expenseCount'], expenses.data?.total);
-  const totalIncome = params.carId ? undefined : income.data?.received;
-  const profit =
-    totalIncome !== undefined && totalExpense !== undefined
-      ? totalIncome - totalExpense
-      : undefined;
+// around line 125, replace / extend:
+
+const totalIncome = params.carId ? undefined : income.data?.received ?? income.data?.rentalReceived;
+const cashReceived = params.carId ? undefined : income.data?.cashReceived;
+const bankReceived = params.carId ? undefined : income.data?.bankReceived;
+
+const profit =
+  totalIncome !== undefined && totalExpense !== undefined
+    ? totalIncome - totalExpense
+    : undefined;
 
   // Only rental-type receipts in the Income tab
   const incomeRows = {
@@ -351,52 +356,78 @@ export default function IncomeExpensesPage() {
       />
       <PageContainer>
         {/* Summary cards – always visible */}
-        <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            icon={Receipt}
-            tone="red"
-            label="Total Expenses"
-            value={money(totalExpense)}
-            loading={stats.isLoading}
-            hint="For the selected filters"
-          />
-          <StatCard
-            icon={ListChecks}
-            tone="blue"
-            label="Expense Records"
-            value={recordCount}
-            loading={stats.isLoading && expenses.isLoading}
-          />
-          {!params.carId && (
-            <>
-              <StatCard
-                icon={Wallet}
-                tone="green"
-                label="Rent Received"
-                value={money(totalIncome)}
-                loading={income.isLoading}
-                hint="Without security deposits"
-              />
-              <StatCard
-                icon={TrendingUp}
-                tone={profit !== undefined && profit < 0 ? 'red' : 'green'}
-                label="Profit"
-                value={money(profit)}
-                loading={income.isLoading || stats.isLoading}
-                hint="Rent received − expenses"
-              />
-            </>
-          )}
-          {params.carId && (
-            <StatCard
-              icon={Info}
-              tone="sky"
-              label="Income hidden"
-              value="—"
-              hint="Clear the car filter to see rent received & profit"
-            />
-          )}
-        </div>
+<div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
+  {/* 1. Total Expenses */}
+  <StatCard
+    icon={Receipt}
+    tone="red"
+    label="Total Expenses"
+    value={money(totalExpense)}
+    loading={stats.isLoading}
+    hint="For the selected filters"
+  />
+
+  {/* 2. Expense Records */}
+  <StatCard
+    icon={ListChecks}
+    tone="blue"
+    label="Expense Records"
+    value={recordCount}
+    loading={stats.isLoading && expenses.isLoading}
+  />
+
+  {!params.carId ? (
+    <>
+      {/* 3. Rent Received (total – keep as is) */}
+      <StatCard
+        icon={Wallet}
+        tone="green"
+        label="Rent Received"
+        value={money(totalIncome)}
+        loading={income.isLoading}
+        hint="Without security deposits"
+      />
+
+      {/* 4. Cash Received (new) */}
+      <StatCard
+        icon={Wallet}
+        tone="emerald"
+        label="Cash Received"
+        value={money(cashReceived)}
+        loading={income.isLoading}
+        hint="Cash payments only"
+      />
+
+      {/* 5. Online / Bank Received (new) */}
+      <StatCard
+        icon={HandCoins}
+        tone="sky"
+        label="Online Received"
+        value={money(bankReceived)}
+        loading={income.isLoading}
+        hint="Bank, JazzCash, Easypaisa, Card…"
+      />
+
+      {/* 6. Profit */}
+      <StatCard
+        icon={TrendingUp}
+        tone={profit !== undefined && profit < 0 ? 'red' : 'green'}
+        label="Profit"
+        value={money(profit)}
+        loading={income.isLoading || stats.isLoading}
+        hint="Rent received − expenses"
+      />
+    </>
+  ) : (
+    <StatCard
+      icon={Info}
+      tone="sky"
+      label="Income hidden"
+      value="—"
+      hint="Clear the car filter to see rent received & profit"
+    />
+  )}
+</div>
 
         {/* How the numbers work */}
         <p className="flex gap-2 rounded-xl bg-primary/5 border border-primary/20 px-3 py-2.5 text-xs text-muted">

@@ -25,6 +25,11 @@ import {
   WifiOff,
   RefreshCw,
   Upload,
+  Clock,
+  Route,
+  Gauge,
+  CalendarDays,
+  Percent,
 } from 'lucide-react';
 import PageHeader from '@/components/layout/PageHeader';
 import PageContainer from '@/components/layout/PageContainer';
@@ -122,6 +127,70 @@ const chargeKey = {
   'Other Charges (cleaning etc.)': 'Other',
 };
 
+// ---------- Rental types (must match backend: daily | hourly | km | miles) ----------
+const RENT_TYPES = [
+  {
+    value: 'daily',
+    label: 'Per Day',
+    icon: CalendarDays,
+    rateKey: 'dailyRate',
+    rateAlt: 'dailyRent',
+    rateLabel: 'Daily Rent',
+    perLabel: '/day',
+    one: 'day',
+    many: 'days',
+  },
+  {
+    value: 'hourly',
+    label: 'Per Hour',
+    icon: Clock,
+    rateKey: 'hourlyRate',
+    rateAlt: 'hourlyRent',
+    rateLabel: 'Hourly Rent',
+    perLabel: '/hr',
+    one: 'hour',
+    many: 'hours',
+  },
+  {
+    value: 'km',
+    label: 'Per KM',
+    icon: Route,
+    rateKey: 'perKmRate',
+    rateAlt: 'perKmRent',
+    rateLabel: 'Rate per KM',
+    perLabel: '/km',
+    one: 'km',
+    many: 'km',
+    isDistance: true,
+    distanceLabel: 'Distance (kilometres)',
+  },
+  {
+    value: 'miles',
+    label: 'Per Mile',
+    icon: Gauge,
+    rateKey: 'perMileRate',
+    rateAlt: 'perMileRent',
+    rateLabel: 'Rate per Mile',
+    perLabel: '/mile',
+    one: 'mile',
+    many: 'miles',
+    isDistance: true,
+    distanceLabel: 'Distance (miles)',
+  },
+];
+const RENT_META = Object.fromEntries(RENT_TYPES.map((t) => [t.value, t]));
+
+// the car's stored rate for a rental type (works for list items and the single-car query)
+const carRateFor = (c, type) => {
+  const m = RENT_META[type] || RENT_META.daily;
+  return Number(c?.[m.rateKey] ?? c?.[m.rateAlt]) || 0;
+};
+const fmtUnits = (type, n) => {
+  const m = RENT_META[type] || RENT_META.daily;
+  const v = Number(n) || 0;
+  return `${v} ${v === 1 ? m.one : m.many}`;
+};
+
 export default function NewBookingPage() {
   const router = useRouter();
   const sp = useSearchParams();
@@ -139,7 +208,11 @@ export default function NewBookingPage() {
   const [carStatus, setCarStatus] = useState('');
   const [carSearch, setCarSearch] = useState('');
   const [editRateOpen, setEditRateOpen] = useState(false);
-  const [newDailyRate, setNewDailyRate] = useState('');
+  const [newRate, setNewRate] = useState('');
+  // Real rental type lives here (daily | hourly | km | miles). The form's own `rateType`
+  // field is left at 'daily' so your existing zod bookingSchema keeps validating unchanged.
+  const [rentType, setRentType] = useState('daily');
+  const [distance, setDistance] = useState(''); // km / miles for distance-based bookings
   const [bioModal, setBioModal] = useState(null); // { booking, customer, car } when print needs biometric choice
   const [thumbFile, setThumbFile] = useState(null);
   const [thumbPreview, setThumbPreview] = useState(null);
@@ -197,7 +270,7 @@ export default function NewBookingPage() {
       pickupTime: '10:00',
       returnDate: toDay(addDays(new Date(), 3)),
       returnTime: '10:00',
-      rateType: 'daily', // daily-only frontend
+      rateType: 'daily', // schema-only field – see rentType state
       driverId: '',
       addDriverCharges: false,
       driverChargeRate: '',
@@ -237,7 +310,14 @@ export default function NewBookingPage() {
       Number(editing.driverCharges) > 0 ||
       Number(editing.driverChargeRate) > 0;
 
-    // Preserve historical hourly bookings when editing; new bookings are daily-only
+    const et = RENT_META[editing.rateType] ? editing.rateType : 'daily';
+    setRentType(et);
+    setDistance(
+      RENT_META[et].isDistance
+        ? String(editing.rentalUnits ?? editing.days ?? '')
+        : ''
+    );
+
     form.reset({
       ...form.getValues(),
       customerId: editing.customerId,
@@ -246,7 +326,7 @@ export default function NewBookingPage() {
       pickupTime: p.time,
       returnDate: r.date,
       returnTime: r.time,
-      rateType: editing.rateType || 'daily',
+      rateType: ['daily', 'hourly'].includes(et) ? et : 'daily',
       driverId: editing.driverId || '',
       addDriverCharges: hasDriverCharges,
       driverChargeRate:
@@ -274,20 +354,61 @@ export default function NewBookingPage() {
     skip: !w.customerId,
   });
 
-  // Always use daily for new bookings; when editing an old hourly booking keep its type
-  const effectiveRateType = editId && editing?.rateType === 'hourly' ? 'hourly' : 'daily';
+  const rentMeta = RENT_META[rentType] || RENT_META.daily;
+  const isDistance = !!rentMeta.isDistance;
+  const distanceNum = Number(distance) || 0;
 
-  const rt = useMemo(
+  // Calendar window (always needed: availability check + driver days)
+  const dayCalc = useMemo(
     () =>
       calcRental({
         pickupAt,
         returnAt,
         dailyRate: car?.dailyRate,
         hourlyRate: car?.hourlyRate,
-        rateType: effectiveRateType,
+        rateType: 'daily',
       }),
-    [pickupAt, returnAt, car, effectiveRateType]
+    [pickupAt, returnAt, car]
   );
+  const hourCalc = useMemo(
+    () =>
+      rentType === 'hourly'
+        ? calcRental({
+            pickupAt,
+            returnAt,
+            dailyRate: car?.dailyRate,
+            hourlyRate: car?.hourlyRate,
+            rateType: 'hourly',
+          })
+        : null,
+    [pickupAt, returnAt, car, rentType]
+  );
+  const periodCalc = rentType === 'hourly' && hourCalc ? hourCalc : dayCalc;
+
+  // Rate for the chosen rental type. When editing a booking whose car + type are
+  // unchanged, the backend keeps the originally agreed rate, so we show that one.
+  const liveRate = carRateFor(car, rentType);
+  const keepAgreedRate =
+    !!editId &&
+    !!editing &&
+    w.carId === editing.carId &&
+    rentType === editing.rateType &&
+    Number(editing.rate) > 0;
+  const rate = keepAgreedRate ? Number(editing.rate) : liveRate;
+
+  const periodUnits = periodCalc.valid
+    ? periodCalc.units || periodCalc.days || 0
+    : 0;
+  // daily/hourly → billed from the dates; km/miles → billed from the distance entered
+  const units = !periodCalc.valid ? 0 : isDistance ? distanceNum : periodUnits;
+
+  const rt = {
+    valid: periodCalc.valid, // dates are valid
+    label: periodCalc.label,
+    rate,
+    units,
+    amount: Math.round(units * rate * 100) / 100,
+  };
 
   const charges = CHARGES.filter(
     ([k]) => w[`charge${k}`] && Number(w[`amount${k}`]) > 0
@@ -297,12 +418,19 @@ export default function NewBookingPage() {
   }));
   const extra = charges.reduce((s, c) => s + c.amount, 0);
 
-  const units = rt.valid ? rt.units || rt.days || 0 : 0;
+  // Driver is billed per calendar day whatever the rental type is
+  const driverDays = dayCalc.valid ? dayCalc.units || dayCalc.days || 0 : 0;
   const driverChargeRate = Number(w.driverChargeRate) || 0;
   const driverCharges =
-    w.driverId && w.addDriverCharges && driverChargeRate > 0 && units > 0
-      ? Math.round(driverChargeRate * units * 100) / 100
+    w.driverId && w.addDriverCharges && driverChargeRate > 0 && driverDays > 0
+      ? Math.round(driverChargeRate * driverDays * 100) / 100
       : 0;
+
+  // Commission car estimate (backend stores the real snapshot at booking time)
+  const bizPct =
+    Number(car?.businessPercentage ?? car?.commissionSettings?.businessPercentage) || 0;
+  const businessShare = Math.round(rt.amount * bizPct) / 100;
+  const ownerShare = Math.round((rt.amount - businessShare) * 100) / 100;
 
   const total = rt.amount + extra + driverCharges;
   const advance = Number(w.advance) || 0;
@@ -335,15 +463,10 @@ export default function NewBookingPage() {
     }
   }, [w.driverId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keep rateType locked to daily for new bookings
-  useEffect(() => {
-    if (!editId) form.setValue('rateType', 'daily');
-  }, [editId]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const steps = [
     ['Customer', !!w.customerId],
     ['Car', !!w.carId && !unavailable],
-    ['Dates', rt.valid],
+    ['Dates', rt.valid && (!isDistance || distanceNum > 0)],
     ['Details', !!w.staffId],
     ['Payment', advance + deposit === 0 || !!w.method],
     ['Review', false],
@@ -354,7 +477,8 @@ export default function NewBookingPage() {
     carId: w.carId,
     pickupAt,
     returnAt,
-    rateType: effectiveRateType,
+    rateType: rentType,
+    ...(isDistance ? { rentalUnits: distanceNum } : {}),
     driverId: w.driverId || null,
     staffId: w.staffId,
     pickupLocation: w.pickupLocation,
@@ -451,7 +575,8 @@ export default function NewBookingPage() {
           (staff?.items || []).find((s) => s.id === w.staffId)?.name ||
           b.staffName,
         rate: rt.rate,
-        days: rt.days || units,
+        days: units,
+        rentalUnits: units,
         rentAmount: rt.amount,
         total,
         paid: advance,
@@ -460,7 +585,7 @@ export default function NewBookingPage() {
         method: w.method,
         pickupAt,
         returnAt,
-        rateType: 'daily',
+        rateType: rentType,
       });
       setReview(false);
     } catch (e) {
@@ -483,6 +608,18 @@ export default function NewBookingPage() {
       toast.error('Return must be after pick-up. Check dates and times.');
       return;
     }
+    if (isDistance && distanceNum <= 0) {
+      toast.error(
+        `Enter the ${rentType === 'km' ? 'kilometres' : 'miles'} for this booking.`
+      );
+      return;
+    }
+    if (!(rate > 0)) {
+      toast.error(
+        `No ${rentMeta.rateLabel.toLowerCase()} is set for this car. Use the pencil icon to set it.`
+      );
+      return;
+    }
     if (!editId && advance + deposit > 0) {
       if (!method) {
         toast.error('Please choose how the advance / deposit was paid.');
@@ -501,25 +638,26 @@ export default function NewBookingPage() {
     setReview(true);
   };
 
-  const unitLabel =
-    units === 1 ? '1 day' : `${units} days`;
+  // used for driver charges (billed per day)
+  const unitLabel = driverDays === 1 ? '1 day' : `${driverDays} days`;
 
-  // ---------- Editable daily rent ----------
+  // ---------- Editable rate (follows the selected rental type) ----------
   const canEditRate = can('cars.update') || can('cars:edit');
   const openEditRate = () => {
     if (!car || !canEditRate) return;
-    setNewDailyRate(String(car.dailyRate ?? ''));
+    setNewRate(String(liveRate || ''));
     setEditRateOpen(true);
   };
-  const saveDailyRate = async () => {
-    const n = Number(newDailyRate);
-    if (!Number.isFinite(n) || n < 0) {
+  const saveRate = async () => {
+    const n = Number(newRate);
+    if (newRate === '' || !Number.isFinite(n) || n < 0) {
       toast.error('Enter a valid non-negative amount.');
       return;
     }
     try {
-      await updateCar({ id: car.id, dailyRate: n }).unwrap();
-      toast.success('Car daily rent updated. This applies to future bookings.');
+      // dailyRate | hourlyRate | perKmRate | perMileRate
+      await updateCar({ id: car.id, [rentMeta.rateKey]: n }).unwrap();
+      toast.success(`${rentMeta.rateLabel} updated. This applies to future bookings.`);
       setEditRateOpen(false);
       refetchCar();
     } catch (e) {
@@ -636,6 +774,8 @@ export default function NewBookingPage() {
     setBookingTerms([]);
 
     reqId.current = uid('bk');
+    setRentType('daily');
+    setDistance('');
     form.reset({
       ...form.getValues(),
       customerId: '',
@@ -829,6 +969,9 @@ export default function NewBookingPage() {
     });
     setBioModal(null);
   };
+
+  const sbType = RENT_META[successBooking?.rateType] ? successBooking.rateType : 'daily';
+  const sbMeta = RENT_META[sbType];
 
   return (
     <PermissionGuard perm="bookings.create" page>
@@ -1069,6 +1212,15 @@ export default function NewBookingPage() {
 
                         <div className="flex items-center justify-between gap-1 mt-1">
                           <b className="text-sm truncate">{c.name}</b>
+                          {c.isCommission && (
+                            <span
+                              className="badge badge-purple shrink-0"
+                              title={`Commission car${c.carOwner?.name ? ` · Owner: ${c.carOwner.name}` : ''}`}
+                            >
+                              <Percent size={10} />
+                              Comm.
+                            </span>
+                          )}
                         </div>
 
                         <p className="text-xs text-muted">
@@ -1094,13 +1246,19 @@ export default function NewBookingPage() {
 
                         <div className="flex items-center justify-between gap-1">
                           <div className="flex items-center gap-1 group">
-                            <b className="text-primary text-sm">
-                              {formatPKR(c.dailyRate)}
-                              <span className="text-[10px] text-muted font-medium">
-                                {' '}
-                                /day
+                            {carRateFor(c, rentType) > 0 ? (
+                              <b className="text-primary text-sm">
+                                {formatPKR(carRateFor(c, rentType))}
+                                <span className="text-[10px] text-muted font-medium">
+                                  {' '}
+                                  {rentMeta.perLabel}
+                                </span>
+                              </b>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-warning">
+                                No {rentMeta.label.replace('Per ', '')} rate
                               </span>
-                            </b>
+                            )}
 
                             {canEditRate && sel && (
                               <button
@@ -1110,8 +1268,8 @@ export default function NewBookingPage() {
                                   e.stopPropagation();
                                   openEditRate();
                                 }}
-                                title="Update car daily rent"
-                                aria-label="Edit daily rent"
+                                title={`Update car ${rentMeta.rateLabel.toLowerCase()}`}
+                                aria-label={`Edit ${rentMeta.rateLabel.toLowerCase()}`}
                               >
                                 <Pencil size={12} />
                               </button>
@@ -1161,8 +1319,63 @@ export default function NewBookingPage() {
               )}
             </SectionCard>
 
-            {/* 3. Dates – daily only */}
-            <SectionCard number={3} title="Pick Up & Return">
+            {/* 3. Rental type + dates */}
+            <SectionCard number={3} title="Rental Type, Pick Up & Return">
+              <div className="mb-4">
+                <p className="label">Rent car on the basis of</p>
+                <div
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                  role="radiogroup"
+                  aria-label="Rental type"
+                >
+                  {RENT_TYPES.map((t) => {
+                    const Icon = t.icon;
+                    const active = rentType === t.value;
+                    return (
+                      <button
+                        key={t.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setRentType(t.value)}
+                        className={cn(
+                          'flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition',
+                          active
+                            ? 'border-primary bg-primary text-white'
+                            : 'border-line bg-white text-heading hover:border-primary/40'
+                        )}
+                      >
+                        <Icon size={16} />
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {isDistance && (
+                <div className="mb-4 max-w-xs">
+                  <label className="block">
+                    <span className="label">{rentMeta.distanceLabel}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      inputMode="decimal"
+                      className={cn('input', distanceNum <= 0 && 'input-error')}
+                      value={distance}
+                      onChange={(e) => setDistance(e.target.value)}
+                      placeholder="0"
+                    />
+                  </label>
+                  {distanceNum <= 0 && (
+                    <p className="field-error">
+                      Enter the expected {rentType === 'km' ? 'kilometres' : 'miles'}.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="grid sm:grid-cols-2 gap-3">
                 <div className="grid grid-cols-[1fr_110px] sm:grid-cols-[1fr_130px] gap-2">
                   <FormDatePicker
@@ -1188,8 +1401,27 @@ export default function NewBookingPage() {
                     {rt.valid ? rt.label : 'Choose valid dates'}
                   </b>
                 </div>
+                {car && (
+                  <div className="rounded-xl bg-soft border border-line px-3 sm:px-4 py-2 text-sm">
+                    <span className="text-muted">{rentMeta.rateLabel}: </span>
+                    <b className={rate > 0 ? 'text-heading' : 'text-warning'}>
+                      {rate > 0 ? `${formatPKR(rate)} ${rentMeta.perLabel}` : 'Not set'}
+                    </b>
+                  </div>
+                )}
+                {isDistance && distanceNum > 0 && (
+                  <div className="rounded-xl bg-primary/5 border border-primary/20 px-3 sm:px-4 py-2 text-sm">
+                    <span className="text-muted">Distance: </span>
+                    <b className="text-primary">{fmtUnits(rentType, distanceNum)}</b>
+                  </div>
+                )}
                 <p className="text-xs text-muted">
-                  Same-day bookings are allowed when return time is after pick-up. Charged as full day(s).
+                  {rentType === 'daily' &&
+                    'Same-day bookings are allowed when return time is after pick-up. Charged as full day(s).'}
+                  {rentType === 'hourly' &&
+                    'Charged per hour. Partial hours are rounded up to the next full hour.'}
+                  {isDistance &&
+                    `Rent = distance × rate ${rentMeta.perLabel}. Pick-up and return times are still needed to reserve the car.`}
                 </p>
               </div>
             </SectionCard>
@@ -1276,7 +1508,7 @@ export default function NewBookingPage() {
                             {formatPKR(driverCharges)}
                           </p>
                           <p className="text-[11px] text-muted">
-                            {driverChargeRate > 0 && units > 0
+                            {driverChargeRate > 0 && driverDays > 0
                               ? `${formatPKR(driverChargeRate)} × ${unitLabel}`
                               : 'Enter rate above'}
                           </p>
@@ -1338,6 +1570,33 @@ export default function NewBookingPage() {
                 </p>
               )}
 
+              {car?.isCommission && (
+                <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs space-y-1">
+                  <p className="font-semibold text-violet-700 flex items-center gap-1.5">
+                    <Percent size={13} /> Commission car
+                    {car.carOwner?.name ? ` · ${car.carOwner.name}` : ''}
+                  </p>
+                  <div className="flex justify-between">
+                    <span className="text-muted">
+                      Business share ({bizPct}%
+                      {car.commissionSettings?.commissionType === 'per_day'
+                        ? ', per day'
+                        : ', per booking'}
+                      )
+                    </span>
+                    <b>{formatPKR(businessShare)}</b>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted">Owner share ({100 - bizPct}%)</span>
+                    <b>{formatPKR(ownerShare)}</b>
+                  </div>
+                  <p className="text-[11px] text-muted">
+                    Estimated on the rent amount. The final agreement is saved
+                    with the booking.
+                  </p>
+                </div>
+              )}
+
               <dl className="mt-3 text-sm space-y-1.5">
                 <div className="flex justify-between">
                   <dt className="text-muted">Pick Up</dt>
@@ -1358,8 +1617,12 @@ export default function NewBookingPage() {
                   </dd>
                 </div>
                 <hr className="border-line my-2" />
+                <div className="flex justify-between">
+                  <dt className="text-muted">Rental Type</dt>
+                  <dd className="font-semibold">{rentMeta.label}</dd>
+                </div>
                 <div className="flex justify-between items-center gap-2">
-                  <dt className="text-muted">Daily Rent</dt>
+                  <dt className="text-muted">{rentMeta.rateLabel}</dt>
                   <dd className="font-semibold flex items-center gap-1.5">
                     {formatPKR(rt.rate)}
                     {canEditRate && car && (
@@ -1367,17 +1630,33 @@ export default function NewBookingPage() {
                         type="button"
                         className="p-1 rounded-lg text-muted hover:text-primary hover:bg-primary/10"
                         onClick={openEditRate}
-                        title="Update car daily rent (affects future bookings)"
-                        aria-label="Edit daily rent"
+                        title={`Update car ${rentMeta.rateLabel.toLowerCase()} (affects future bookings)`}
+                        aria-label={`Edit ${rentMeta.rateLabel.toLowerCase()}`}
                       >
                         <Pencil size={13} />
                       </button>
                     )}
                   </dd>
                 </div>
+                {car && !(rate > 0) && (
+                  <p className="text-xs text-warning">
+                    This car has no {rentMeta.rateLabel.toLowerCase()} yet.
+                    {canEditRate
+                      ? ' Click the pencil to set it.'
+                      : ' Ask an admin to set it.'}
+                  </p>
+                )}
                 <div className="flex justify-between">
                   <dt className="text-muted">
-                    Total Rent ({rt.valid ? rt.label : '-'})
+                    {isDistance ? 'Distance' : 'Billed Units'}
+                  </dt>
+                  <dd className="font-semibold">
+                    {units > 0 ? fmtUnits(rentType, units) : '-'}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-muted">
+                    Total Rent ({units > 0 ? fmtUnits(rentType, units) : '-'})
                   </dt>
                   <dd className="font-semibold">{formatPKR(rt.amount)}</dd>
                 </div>
@@ -1511,6 +1790,24 @@ export default function NewBookingPage() {
           <div className="flex justify-between">
             <dt className="text-muted">Return</dt>
             <dd className="font-semibold">{fmtDateTime(returnAt)}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-muted">Rental Type</dt>
+            <dd className="font-semibold">{rentMeta.label}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-muted">
+              {isDistance ? 'Distance' : 'Billed For'}
+            </dt>
+            <dd className="font-semibold">{fmtUnits(rentType, units)}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-muted">{rentMeta.rateLabel}</dt>
+            <dd className="font-semibold">{formatPKR(rate)}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="text-muted">Rent Amount</dt>
+            <dd className="font-semibold">{formatPKR(rt.amount)}</dd>
           </div>
           {w.driverId && (
             <div className="flex justify-between">
@@ -1679,13 +1976,19 @@ export default function NewBookingPage() {
                     <dd className="font-semibold">{fmtDateTime(successBooking.returnAt)}</dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-muted">Duration</dt>
+                    <dt className="text-muted">Rental Type</dt>
+                    <dd className="font-semibold">{sbMeta.label}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-muted">
+                      {sbMeta.isDistance ? 'Distance' : 'Duration'}
+                    </dt>
                     <dd className="font-semibold">
-                      {successBooking.days} day{successBooking.days === 1 ? '' : 's'}
+                      {fmtUnits(sbType, successBooking.days)}
                     </dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt className="text-muted">Daily rent</dt>
+                    <dt className="text-muted">{sbMeta.rateLabel}</dt>
                     <dd className="font-semibold">{formatPKR(successBooking.rate)}</dd>
                   </div>
                   <div className="flex justify-between border-t border-line pt-1.5">
@@ -1837,12 +2140,12 @@ export default function NewBookingPage() {
         )}
       </AppModal>
 
-      {/* ========== EDIT DAILY RATE MODAL ========== */}
+      {/* ========== EDIT RATE MODAL (follows the selected rental type) ========== */}
       <AppModal
         open={editRateOpen}
         onClose={() => setEditRateOpen(false)}
-        title="Update Car Daily Rent"
-        subtitle="This changes the car’s stored default daily rent for future bookings."
+        title={`Update Car ${rentMeta.rateLabel}`}
+        subtitle={`This changes the car’s stored default ${rentMeta.rateLabel.toLowerCase()} for future bookings.`}
         size="sm"
         footer={
           <>
@@ -1855,7 +2158,7 @@ export default function NewBookingPage() {
             </button>
             <button
               className="btn btn-primary"
-              onClick={saveDailyRate}
+              onClick={saveRate}
               disabled={savingRate}
             >
               {savingRate ? 'Saving…' : 'Update Price'}
@@ -1872,18 +2175,24 @@ export default function NewBookingPage() {
               </b>
             </p>
             <p className="text-sm">
-              <span className="text-muted">Current Daily Rent: </span>
-              <b className="text-primary">{formatPKR(car.dailyRate)}</b>
+              <span className="text-muted">Current {rentMeta.rateLabel}: </span>
+              <b className="text-primary">
+                {liveRate > 0
+                  ? `${formatPKR(liveRate)} ${rentMeta.perLabel}`
+                  : 'Not set'}
+              </b>
             </p>
             <label className="block">
-              <span className="label">New Daily Rent (Rs.)</span>
+              <span className="label">
+                New {rentMeta.rateLabel} (Rs. {rentMeta.perLabel})
+              </span>
               <input
                 type="number"
                 min={0}
-                step={1}
+                step="any"
                 className="input"
-                value={newDailyRate}
-                onChange={(e) => setNewDailyRate(e.target.value)}
+                value={newRate}
+                onChange={(e) => setNewRate(e.target.value)}
                 placeholder="0"
               />
             </label>
@@ -1893,7 +2202,7 @@ export default function NewBookingPage() {
             </p>
           </div>
         )}
-      </AppModal>;
+      </AppModal>
 
       {/* ========== BIOMETRIC SELECTION MODAL ========== */}
       <AppModal
