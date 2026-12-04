@@ -77,7 +77,7 @@ import { toDay, joinDT, splitDT, fmtDateTime, fmtDate } from '@/lib/dates';
 import { uid, cn } from '@/lib/utils';
 import { LOCATIONS } from '@/constants';
 import { printHtml, rentalAgreementDoc } from '@/lib/printTemplates';
-import { captureSecuGenThumb, checkSecuGenAvailable } from '@/lib/secugenCapture';
+import { captureZKTecoThumb, checkZKTecoAvailable } from '@/lib/zktecoCapture';
 import { isBrowserOnline } from '@/offline/offlineAdapter';
 
 // useGetStaffOptionsQuery may return an array OR { items } / { data } – always get a list
@@ -191,6 +191,13 @@ const fmtUnits = (type, n) => {
   return `${v} ${v === 1 ? m.one : m.many}`;
 };
 
+const SCAN_LABELS = {
+  waiting: (p) => `Place thumb on scanner (scan ${p.step} of ${p.total})`,
+  captured: (p) => `Scan ${p.step} of ${p.total} done`,
+  poor: () => 'Poor scan, press firmly and try again',
+  lift: () => 'Lift your thumb',
+};
+
 export default function NewBookingPage() {
   const router = useRouter();
   const sp = useSearchParams();
@@ -218,6 +225,7 @@ export default function NewBookingPage() {
   const [thumbPreview, setThumbPreview] = useState(null);
   const [thumbConsent, setThumbConsent] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState('');
   const [scannerReady, setScannerReady] = useState(null);
   const [inkOnly, setInkOnly] = useState(false);
   const reqId = useRef(uid('bk'));
@@ -878,7 +886,7 @@ export default function NewBookingPage() {
     setBioModal({ booking: b, customer: fullCustomer, car: fullCar });
     // lightweight scanner check
     try {
-      const ok = await checkSecuGenAvailable();
+const ok = await checkZKTecoAvailable();
       setScannerReady(ok);
     } catch {
       setScannerReady(false);
@@ -897,25 +905,29 @@ export default function NewBookingPage() {
     printHtml(html, `Agreement ${booking.number || booking.bookingNumber}`);
   };
 
-  const handleScanThumb = async () => {
-    if (!isBrowserOnline()) {
-      toast.error('Fingerprint capture requires an internet connection.');
-      return;
-    }
-    setScanning(true);
-    try {
-      const result = await captureSecuGenThumb();
-      setThumbFile(result.file);
-      setThumbPreview(result.dataUrl);
-      setThumbConsent(false);
-      setInkOnly(false);
-      toast.success('Thumb scanned successfully');
-    } catch (err) {
-      toast.error(err?.message || 'Could not capture fingerprint. Check the scanner.');
-    } finally {
-      setScanning(false);
-    }
-  };
+const handleScanThumb = async () => {
+  if (!isBrowserOnline()) {
+    toast.error('Fingerprint capture requires an internet connection.');
+    return;
+  }
+  setScanning(true);
+  setScanStatus('');
+  try {
+    const result = await captureZKTecoThumb({
+      onProgress: (p) => setScanStatus(SCAN_LABELS[p.state]?.(p) || ''),
+    });
+    setThumbFile(result.file);
+    setThumbPreview(result.dataUrl);
+    setThumbConsent(false);
+    setInkOnly(false);
+    toast.success(`Thumb scanned successfully (best of ${result.scans} scans)`);
+  } catch (err) {
+    toast.error(err?.message || 'Could not capture fingerprint. Check the scanner.');
+  } finally {
+    setScanning(false);
+    setScanStatus('');
+  }
+};
 
   const handleManualThumbFile = async (e) => {
     const file = e.target.files?.[0];
@@ -2270,7 +2282,7 @@ export default function NewBookingPage() {
             {/* Scan */}
             <div className="rounded-xl border border-primary/30 bg-primary/0.03 p-3 space-y-2">
               <p className="font-semibold text-sm flex items-center gap-2">
-                <Fingerprint size={15} className="text-primary" /> Scan with SecuGen
+                <Fingerprint size={15} className="text-primary" /> Scan with ZKTeco
               </p>
               <div className="flex items-center gap-1.5 text-xs">
                 {scannerReady === null ? (
@@ -2301,6 +2313,9 @@ export default function NewBookingPage() {
                   </>
                 )}
               </button>
+              {scanning && scanStatus && (
+  <p className="text-xs font-semibold text-primary animate-pulse">{scanStatus}</p>
+)}
               {!isBrowserOnline() && (
                 <p className="text-xs text-danger">
                   Fingerprint capture requires an internet connection.

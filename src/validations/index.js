@@ -138,9 +138,6 @@ export const customerSchema = z.object({
 
   permanentAddress: optionalStr,
 
-  // keep for backward compatibility
-  address: optionalStr,
-
   city: optionalStr,
   type: optionalStr,
 

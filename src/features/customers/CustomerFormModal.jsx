@@ -25,7 +25,7 @@ import {
 import { errorMessage } from '@/redux/api/baseApi';
 import { isBrowserOnline } from '@/offline/offlineAdapter';
 import { useAuth } from '@/hooks/useAuth';
-import { captureSecuGenThumb } from '@/lib/secugenCapture';
+import { captureZKTecoThumb, checkZKTecoAvailable } from '@/lib/zktecoCapture';
 
 // ======================================================
 // GUARANTOR CONSTANTS
@@ -231,6 +231,7 @@ function GuarantorSection({
   scanning,
   scannerReady,
   locked,
+   scanStatus, 
 }) {
   return (
     <div
@@ -305,6 +306,7 @@ function GuarantorSection({
           </div>
 
           <GuarantorThumbSection
+          scanStatus={scanStatus}
             n={n}
             previewUrl={thumbState?.preview}
             consent={thumbState?.consent}
@@ -396,6 +398,9 @@ function GuarantorThumbSection({
           </p>
 
           <div className="flex flex-wrap gap-2">
+            {scanning && scanStatus && (
+  <p className="text-[11px] font-semibold text-primary animate-pulse">{scanStatus}</p>
+)}
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -466,6 +471,7 @@ function ScanThumbSection({
   scannerReady,
   hasExisting,
   locked,
+  scanStatus,  
 }) {
   if (locked) {
     return (
@@ -523,6 +529,9 @@ function ScanThumbSection({
           </p>
 
           <div className="flex flex-wrap gap-2">
+            {scanning && scanStatus && (
+  <p className="text-xs font-semibold text-primary animate-pulse">{scanStatus}</p>
+)}
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -579,6 +588,13 @@ function ScanThumbSection({
   );
 }
 
+const SCAN_LABELS = {
+  waiting: (p) => `Place thumb on scanner (scan ${p.step} of ${p.total})`,
+  captured: (p) => `Scan ${p.step} of ${p.total} done`,
+  poor: () => 'Poor scan, press firmly and try again',
+  lift: () => 'Lift your thumb',
+};
+
 // ======================================================
 // MAIN MODAL
 // ======================================================
@@ -607,6 +623,7 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
   const [scanning, setScanning] = useState(false);
   const [scannerReady, setScannerReady] = useState(null);
+  const [scanStatus, setScanStatus] = useState('');
 
   const { data: fullData, isError: fullFailed } = useGetCustomerQuery(
     customer?.id,
@@ -629,12 +646,7 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
   // Keep legacy "address" field mirrored from currentAddress
   // so the existing customerSchema (which still requires address) stays valid
   const watchedCurrentAddress = form.watch('currentAddress');
-  useEffect(() => {
-    form.setValue('address', watchedCurrentAddress || '', {
-      shouldValidate: true,
-      shouldDirty: false,
-    });
-  }, [watchedCurrentAddress]); // eslint-disable-line react-hooks/exhaustive-deps
+  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Reset form when modal opens / customer changes
   useEffect(() => {
@@ -666,9 +678,8 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
       mobile: source?.mobile || source?.phone || '',
       licenseNo: source?.licenseNo || source?.licenseNumber || '',
       fatherName: source?.fatherName || '',
-      currentAddress: source?.currentAddress || source?.address || '',
+      currentAddress: source?.currentAddress || '',
       permanentAddress: source?.permanentAddress || '',
-      address: source?.currentAddress || source?.address || '', // keep old schema happy
       ...guarantorValues,
     });
 
@@ -702,8 +713,7 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
     let cancelled = false;
     (async () => {
       try {
-        const { checkSecuGenAvailable } = await import('@/lib/secugenCapture');
-        const ok = await checkSecuGenAvailable();
+        const ok = await checkZKTecoAvailable();
         if (!cancelled) setScannerReady(ok);
       } catch {
         if (!cancelled) setScannerReady(false);
@@ -718,26 +728,28 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
   // ---------- customer fingerprint handlers ----------
 
-  const handleScan = async () => {
-    if (!isBrowserOnline()) {
-      toast.error('Fingerprint capture requires an internet connection.');
-      return;
-    }
-    setScanning('customer');
-    try {
-      const result = await captureSecuGenThumb();
-      setThumbFile(result.file);
-      setThumbPreview(result.dataUrl);
-      setThumbConsent(false);
-      toast.success('Thumb scanned successfully');
-    } catch (err) {
-      toast.error(
-        err?.message || 'Could not capture fingerprint. Check the scanner.'
-      );
-    } finally {
-      setScanning(false);
-    }
-  };
+const handleScan = async () => {
+  if (!isBrowserOnline()) {
+    toast.error('Fingerprint capture requires an internet connection.');
+    return;
+  }
+  setScanning('customer');
+  setScanStatus('');
+  try {
+    const result = await captureZKTecoThumb({
+      onProgress: (p) => setScanStatus(SCAN_LABELS[p.state]?.(p) || ''),
+    });
+    setThumbFile(result.file);
+    setThumbPreview(result.dataUrl);
+    setThumbConsent(false);
+    toast.success(`Thumb scanned successfully (best of ${result.scans} scans)`);
+  } catch (err) {
+    toast.error(err?.message || 'Could not capture fingerprint. Check the scanner.');
+  } finally {
+    setScanning(false);
+    setScanStatus('');
+  }
+};
 
   const handleClearThumb = () => {
     setThumbFile(null);
@@ -748,32 +760,29 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
   // ---------- guarantor fingerprint handlers ----------
 
-  const handleGScan = async (n) => {
-    if (!isBrowserOnline()) {
-      toast.error('Fingerprint capture requires an internet connection.');
-      return;
-    }
-    setScanning(n);
-    try {
-      const result = await captureSecuGenThumb();
-      setGThumb((prev) => ({
-        ...prev,
-        [n]: {
-          ...prev[n],
-          file: result.file,
-          preview: result.dataUrl,
-          consent: false,
-        },
-      }));
-      toast.success(`Guarantor ${n} thumb scanned successfully`);
-    } catch (err) {
-      toast.error(
-        err?.message || 'Could not capture fingerprint. Check the scanner.'
-      );
-    } finally {
-      setScanning(false);
-    }
-  };
+const handleGScan = async (n) => {
+  if (!isBrowserOnline()) {
+    toast.error('Fingerprint capture requires an internet connection.');
+    return;
+  }
+  setScanning(n);
+  setScanStatus('');
+  try {
+    const result = await captureZKTecoThumb({
+      onProgress: (p) => setScanStatus(SCAN_LABELS[p.state]?.(p) || ''),
+    });
+    setGThumb((prev) => ({
+      ...prev,
+      [n]: { ...prev[n], file: result.file, preview: result.dataUrl, consent: false },
+    }));
+    toast.success(`Guarantor ${n} thumb scanned successfully`);
+  } catch (err) {
+    toast.error(err?.message || 'Could not capture fingerprint. Check the scanner.');
+  } finally {
+    setScanning(false);
+    setScanStatus('');
+  }
+};
 
   const handleGClear = (n) => {
     setGThumb((prev) => ({
@@ -850,16 +859,28 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
       }
 
       // Keep legacy "address" field in sync so older customerSchema still validates
-      const currentAddress = String(values.currentAddress || '').trim();
+      const currentAddress = String(
+        values.currentAddress || ''
+      ).trim();
+
+      const permanentAddress = String(
+        values.permanentAddress || ''
+      ).trim();
+
       const payload = {
         ...values,
+
         mobile: cleanMobile(values.mobile),
         status: String(values.status || 'Active').toLowerCase(),
+
         currentAddress,
-        permanentAddress: String(values.permanentAddress || '').trim(),
+        permanentAddress,
+
         fatherName: String(values.fatherName || '').trim(),
-        address: currentAddress, // alias for backend / old schema
       };
+
+      // Never send the legacy address field
+      delete payload.address;
 
       // Attach customer fingerprint only when a NEW scan was performed
       if (thumbFile) {
@@ -1124,6 +1145,7 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
           {/* ---------------- THUMB FINGERPRINT (customer) ---------------- */}
           <ScanThumbSection
+          scanStatus={scanStatus}
             previewUrl={thumbPreview}
             consent={thumbConsent}
             onConsentChange={setThumbConsent}
