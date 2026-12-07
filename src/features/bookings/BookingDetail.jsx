@@ -19,11 +19,10 @@ import {
   printHtml,
   bookingDoc,
   invoiceDoc,
-  handoverDoc,
-  returnDoc,
   receiptDoc,
 } from '@/lib/printTemplates';
 import { useRentalAgreementPrint } from './useRentalAgreementPrint';
+import { useInspectionPrint } from './useInspectionPrint';
 
 const Row = ({ k, v, strong }) => (
   <div className="flex justify-between gap-3 py-1.5 text-sm">
@@ -39,6 +38,7 @@ export default function BookingDetail({ b }) {
   const { can } = useAuth();
   const { startPrintAgreement, biometricDialog, printing } =
     useRentalAgreementPrint();
+  const { printHandover, printReturn, busy: printingForm } = useInspectionPrint();
 
   return (
     <div className="space-y-5">
@@ -107,7 +107,8 @@ export default function BookingDetail({ b }) {
         {b.issue && can('issue:print') && (
           <button
             className="btn btn-outline btn-sm"
-            onClick={() => printHtml(handoverDoc(b), 'Handover')}
+            onClick={() => printHandover(b)}
+            disabled={printingForm}
           >
             <ClipboardList size={15} />
             Handover Form
@@ -116,7 +117,8 @@ export default function BookingDetail({ b }) {
         {b.returnInfo && can('issue:print') && (
           <button
             className="btn btn-outline btn-sm"
-            onClick={() => printHtml(returnDoc(b), 'Return')}
+            onClick={() => printReturn(b)}
+            disabled={printingForm}
           >
             <ClipboardList size={15} />
             Return Form

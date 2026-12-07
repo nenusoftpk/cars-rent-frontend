@@ -50,7 +50,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { calcReturn } from '@/lib/pricing';
 import { formatPKR, formatNum } from '@/lib/money';
 import { fmtDateTime, toDay, joinDT } from '@/lib/dates';
-import { printHtml, handoverDoc, returnDoc } from '@/lib/printTemplates';
+import { useInspectionPrint } from '@/features/bookings/useInspectionPrint';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 
@@ -257,6 +257,7 @@ function BookingCard({ b }) {
 }
 
 function Done({ b, kind, onAgain }) {
+  const { printHandover, printReturn, busy } = useInspectionPrint();
   return (
     <SectionCard>
       <EmptyState
@@ -269,11 +270,9 @@ function Done({ b, kind, onAgain }) {
           <div className="flex flex-wrap justify-center gap-2">
             <button
               className="btn btn-primary"
+              disabled={busy}
               onClick={() =>
-                printHtml(
-                  kind === 'issue' ? handoverDoc(b) : returnDoc(b),
-                  b.number
-                )
+                kind === 'issue' ? printHandover(b) : printReturn(b)
               }
             >
               <Printer size={16} />

@@ -21,6 +21,7 @@ import {
   useAddCustomerMutation,
   useUpdateCustomerMutation,
   useGetCustomerQuery,
+  useRemoveCustomerFingerprintMutation,
 } from '@/redux/api/customerApi';
 import { errorMessage } from '@/redux/api/baseApi';
 import { isBrowserOnline } from '@/offline/offlineAdapter';
@@ -616,6 +617,8 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
   const [add, { isLoading: adding }] = useAddCustomerMutation();
   const [update, { isLoading: saving }] = useUpdateCustomerMutation();
+  const [removeFp, { isLoading: removingFp }] = useRemoveCustomerFingerprintMutation();
+  const [clearTarget, setClearTarget] = useState(null); // 'customer' | 'guarantor1' | 'guarantor2'
   const [removing, setRemoving] = useState(null);
 
   // Customer fingerprint local state
@@ -760,11 +763,17 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
     }
   };
 
-  const handleClearThumb = () => {
+  const clearThumbLocal = () => {
     setThumbFile(null);
     setThumbPreview(null);
     setHasExistingThumb(false);
     setThumbConsent(false);
+  };
+
+  // A fingerprint that is already saved must also be deleted on the server
+  const handleClearThumb = () => {
+    if (editing && hasExistingThumb) setClearTarget('customer');
+    else clearThumbLocal();
   };
 
   // ---------- guarantor fingerprint handlers ----------
@@ -793,7 +802,7 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
     }
   };
 
-  const handleGClear = (n) => {
+  const clearGLocal = (n) => {
     setGThumb((prev) => ({
       ...prev,
       [n]: {
@@ -803,6 +812,25 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
         hasExisting: false,
       },
     }));
+  };
+
+  const handleGClear = (n) => {
+    if (editing && gThumb[n]?.hasExisting) setClearTarget(`guarantor${n}`);
+    else clearGLocal(n);
+  };
+
+  const confirmClearFingerprint = async () => {
+    const target = clearTarget;
+    try {
+      await removeFp({ id: customer.id, target }).unwrap();
+      if (target === 'customer') clearThumbLocal();
+      else clearGLocal(Number(target.slice(-1)));
+      toast.success('Fingerprint removed');
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setClearTarget(null);
+    }
   };
 
   const handleGConsent = (n, checked) => {
@@ -1209,6 +1237,17 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
         confirmLabel="Remove Guarantor"
         onConfirm={confirmRemove}
         onCancel={() => setRemoving(null)}
+      />
+
+      <ConfirmDialog
+        open={!!clearTarget}
+        danger
+        title="Delete saved fingerprint?"
+        message="The saved fingerprint will be permanently deleted from the server. You can scan a new one afterwards."
+        confirmLabel="Delete Fingerprint"
+        loading={removingFp}
+        onConfirm={confirmClearFingerprint}
+        onCancel={() => setClearTarget(null)}
       />
     </>
   );

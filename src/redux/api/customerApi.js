@@ -1000,6 +1000,19 @@ export const customerApi = baseApi.injectEndpoints({
     }),
 
     // ==================================================
+    // REMOVE SAVED FINGERPRINT  (target: customer | guarantor1 | guarantor2)
+    // ==================================================
+
+    removeCustomerFingerprint: builder.mutation({
+      query: ({ id, target = 'customer' }) => ({
+        url: `/customers/${encodeURIComponent(id)}/fingerprint?target=${encodeURIComponent(target)}`,
+        method: "DELETE",
+      }),
+
+      invalidatesTags: CUSTOMER_TAGS,
+    }),
+
+    // ==================================================
     // CUSTOMER BOOKINGS
     // ==================================================
 
@@ -1090,6 +1103,7 @@ export const {
   useAddCustomerMutation,
   useUpdateCustomerMutation,
   useDeleteCustomerMutation,
+  useRemoveCustomerFingerprintMutation,
 
   useGetCustomerBookingsQuery,
   useLazyGetCustomerBookingsQuery,

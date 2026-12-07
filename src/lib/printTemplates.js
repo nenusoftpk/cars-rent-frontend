@@ -121,7 +121,30 @@ const kv = (pairs) =>
 const doc = (title, body) =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
 
+// Every print button in the app calls this.
+// Desktop app (Electron): open the A4 print preview window first, then the user presses Print.
+// Normal browser: keep the old behaviour (browser print dialog).
 export function printHtml(html, title = 'Print') {
+  if (
+    typeof window !== 'undefined' &&
+    window.electronAPI &&
+    window.electronAPI.printPreview &&
+    window.posPrinter &&
+    window.posPrinter.previewHtml
+  ) {
+    window.posPrinter
+      .previewHtml({ html, title })
+      .then((r) => {
+        if (r && r.success === false) browserPrint(html);
+      })
+      .catch(() => browserPrint(html));
+    return;
+  }
+  browserPrint(html);
+}
+
+// Browser fallback: hidden iframe + the browser's own print dialog.
+function browserPrint(html) {
   const f = document.createElement('iframe');
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(f);
@@ -538,49 +561,134 @@ const photos = (arr = []) =>
       .join('')}</div>`
     : '<div class="box">No photos</div>';
 
-export const handoverDoc = (b) =>
-  doc(
+/* ------------------------------------------------------------------
+ * Car condition checklist (Handover / Return forms)
+ * ------------------------------------------------------------------ */
+const CK_STATUS = {
+  ok: { t: 'OK', mark: '&#10004;', color: '#059669' },
+  not_ok: { t: 'Not OK', mark: '&#10008;', color: '#dc2626' },
+  damaged: { t: 'Damaged', mark: '&#9888;', color: '#d97706' },
+  missing: { t: 'Missing', mark: '&#10008;', color: '#dc2626' },
+};
+
+const ckLabel = (i) =>
+  i.label ||
+  String(i.key || '')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
+const ckCell = (s) => {
+  const x = CK_STATUS[s];
+  return x
+    ? `<b style="color:${x.color};white-space:nowrap">${x.mark} ${x.t}</b>`
+    : '<span style="color:#94a3b8">-</span>';
+};
+
+const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : '-');
+const TD = 'padding:2px 6px;font-size:10px';
+
+// Handover: one row per item with its status at hand-over
+const handoverChecklist = (list = []) => {
+  if (!list.length) return '';
+  const bad = list.filter((x) => x.status && x.status !== 'ok').length;
+  return `<h3>Car condition checklist</h3>
+<table style="width:100%"><tr><th style="width:24px">#</th><th>Item</th><th style="width:90px">Status</th><th>Notes</th></tr>
+${list
+    .map(
+      (x, n) =>
+        `<tr${x.status && x.status !== 'ok' ? ' style="background:#fef2f2"' : ''}><td style="${TD}">${n + 1}</td><td style="${TD}">${esc(ckLabel(x))}</td><td style="${TD}">${ckCell(x.status)}</td><td style="${TD}">${esc(x.notes || '')}</td></tr>`
+    )
+    .join('')}</table>
+<p class="compact">${bad ? `<b style="color:#dc2626">${bad} item(s) not OK at hand-over.</b>` : 'All items were OK at hand-over.'}</p>`;
+};
+
+// Return: issue status vs return status, changed rows are highlighted
+const returnChecklist = (issueList = [], returnList = []) => {
+  if (!issueList.length && !returnList.length) return '';
+  const issueMap = new Map(issueList.map((x) => [x.key || x.label, x]));
+  const retMap = new Map(returnList.map((x) => [x.key || x.label, x]));
+  const keys = [];
+  [...returnList, ...issueList].forEach((x) => {
+    const k = x.key || x.label;
+    if (!keys.includes(k)) keys.push(k);
+  });
+  let changed = 0;
+  const rows = keys
+    .map((k, n) => {
+      const i = issueMap.get(k) || {};
+      const r = retMap.get(k) || {};
+      const worse = (i.status || 'ok') === 'ok' && r.status && r.status !== 'ok';
+      const bad = r.status && r.status !== 'ok';
+      if (bad) changed += 1;
+      const note = [r.notes, i.notes && !r.notes ? `(issue: ${i.notes})` : ''].filter(Boolean).join(' ');
+      return `<tr${bad ? ' style="background:#fef2f2"' : ''}><td style="${TD}">${n + 1}</td><td style="${TD}">${esc(ckLabel(r.label ? r : i))}</td><td style="${TD}">${ckCell(i.status)}</td><td style="${TD}">${ckCell(r.status)}</td><td style="${TD}">${worse ? '<b style="color:#dc2626">CHANGED</b> ' : ''}${esc(note)}</td></tr>`;
+    })
+    .join('');
+  return `<h3>Car condition checklist - issue vs return</h3>
+<table style="width:100%"><tr><th style="width:24px">#</th><th>Item</th><th style="width:90px">At issue</th><th style="width:90px">At return</th><th>Notes</th></tr>${rows}</table>
+<p class="compact">${changed ? `<b style="color:#dc2626">${changed} item(s) not OK at return.</b>` : 'All items OK at return.'}</p>`;
+};
+
+export const handoverDoc = (b) => {
+  const i = b.issue || {};
+  return doc(
     `Handover ${b.number}`,
     header(`<div class="big">CAR HANDOVER FORM</div><div>Booking: <b>${esc(b.number)}</b></div>`) +
     kv([
       ['Customer', b.customerName],
       ['Mobile', b.customerMobile],
       ['Car', `${b.carName} (${b.carPlate})`],
-      ['Issued at', fmtDateTime(b.issue?.at)],
-      ['Meter reading', `${formatNum(b.issue?.meter)} km`],
-      ['Fuel level', b.issue?.fuel],
-      ['Handed over by', b.issue?.staffName],
+      ['Issued at', fmtDateTime(i.at)],
+      ['Meter reading', `${formatNum(i.meter)} km`],
+      ['Fuel level', i.fuel],
+      ['Overall condition', cap(i.condition)],
+      ['Handed over by', i.staffName],
     ]) +
-    `<h3>Existing damage</h3><div class="box">${esc(b.issue?.damage || 'No damage recorded')}</div><h3>Condition photos</h3>${photos(b.issue?.photos)}` +
+    handoverChecklist(Array.isArray(i.checklist) ? i.checklist : []) +
+    `<h3>Existing damage</h3><div class="box">${esc(i.damage || 'No damage recorded')}</div>` +
+    (i.notes ? `<h3>Notes</h3><div class="box">${esc(i.notes)}</div>` : '') +
+    `<h3>Condition photos</h3>${photos(i.photos)}` +
     `<div class="sign"><div>Customer signature</div><div>Employee signature</div></div>` +
     footer()
   );
+};
 
 export const returnDoc = (b) => {
   const r = b.returnInfo || {};
+  const i = b.issue || {};
   return doc(
     `Return ${b.number}`,
     header(`<div class="big">CAR RETURN FORM</div><div>Booking: <b>${esc(b.number)}</b></div>`) +
+    kv([
+      ['Customer', b.customerName],
+      ['Mobile', b.customerMobile],
+      ['Car', `${b.carName} (${b.carPlate})`],
+    ]) +
     `<h3>Before (when issued)</h3>` +
     kv([
-      ['Meter', `${formatNum(b.issue?.meter)} km`],
-      ['Fuel', b.issue?.fuel],
-      ['Damage', b.issue?.damage || 'None'],
+      ['Meter', `${formatNum(i.meter)} km`],
+      ['Fuel', i.fuel],
+      ['Condition', cap(i.condition)],
+      ['Damage', i.damage || 'None'],
     ]) +
     `<h3>After (when returned)</h3>` +
     kv([
       ['Returned at', fmtDateTime(r.at)],
       ['Meter', `${formatNum(r.meter)} km`],
       ['Fuel', r.fuel],
+      ['Condition', cap(r.condition)],
       ['New damage', r.damage || 'None'],
       ['Received by', r.staffName],
-      ['Distance', `${formatNum((r.meter || 0) - (b.issue?.meter || 0))} km`],
+      ['Distance', `${formatNum((r.meter || 0) - (i.meter || 0))} km`],
     ]) +
+    returnChecklist(Array.isArray(i.checklist) ? i.checklist : [], Array.isArray(r.checklist) ? r.checklist : []) +
     `<h3>Final charges</h3><table><tr><th>Item</th><th class="r">Amount</th></tr><tr><td>Rent (${b.days} ${b.rateType === 'hourly' ? 'hours' : 'days'})</td><td class="r">${formatPKR(b.rentAmount)}</td></tr>
   <tr><td>Late return (${r.extraDays || 0} extra day/s)</td><td class="r">${formatPKR(r.lateCharge)}</td></tr><tr><td>Extra kilometres (${formatNum(r.extraKm)} km)</td><td class="r">${formatPKR(r.extraKmCharge)}</td></tr>
   <tr><td>Damage / other charges</td><td class="r">${formatPKR((r.damageCharge || 0) + (r.otherCharge || 0))}</td></tr><tr class="tot"><td class="r">Final Total</td><td class="r">${formatPKR(b.total)}</td></tr>
   <tr><td class="r">Received</td><td class="r">${formatPKR(b.paid)}</td></tr><tr class="tot"><td class="r">Remaining</td><td class="r">${formatPKR(b.balance)}</td></tr></table>
-  <p class="compact">Security deposit adjusted: <b>${formatPKR(r.depositAdjusted)}</b> &nbsp; Deposit refunded: <b>${formatPKR(r.depositRefunded)}</b></p><h3>Return photos</h3>${photos(r.photos)}` +
+  <p class="compact">Security deposit adjusted: <b>${formatPKR(r.depositAdjusted)}</b> &nbsp; Deposit refunded: <b>${formatPKR(r.depositRefunded)}</b></p>` +
+    (r.notes ? `<h3>Notes</h3><div class="box">${esc(r.notes)}</div>` : '') +
+    `<h3>Return photos</h3>${photos(r.photos)}` +
     `<div class="sign"><div>Customer signature</div><div>Employee signature</div></div>` +
     footer()
   );
