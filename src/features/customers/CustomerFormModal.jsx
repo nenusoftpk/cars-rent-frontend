@@ -231,7 +231,7 @@ function GuarantorSection({
   scanning,
   scannerReady,
   locked,
-   scanStatus, 
+  scanStatus,
 }) {
   return (
     <div
@@ -306,8 +306,8 @@ function GuarantorSection({
           </div>
 
           <GuarantorThumbSection
-          scanStatus={scanStatus}
             n={n}
+            scanStatus={scanStatus}
             previewUrl={thumbState?.preview}
             consent={thumbState?.consent}
             onConsentChange={(v) => onThumbConsent(n, v)}
@@ -339,6 +339,7 @@ function GuarantorThumbSection({
   scannerReady,
   hasExisting,
   locked,
+  scanStatus,
 }) {
   if (locked) {
     return (
@@ -393,14 +394,12 @@ function GuarantorThumbSection({
 
         <div className="flex-1 space-y-2 min-w-0">
           <p className="text-[11px] text-muted leading-relaxed">
-            Optional. Place the guarantor&apos;s right thumb on the SecuGen
-            scanner, then press Scan. Requires internet.
+            Optional. Place the guarantor&apos;s right thumb on the ZKTeco
+            scanner, then press Scan. The thumb is scanned 3 times, so lift
+            and place it again when asked. Requires internet.
           </p>
 
           <div className="flex flex-wrap gap-2">
-            {scanning && scanStatus && (
-  <p className="text-[11px] font-semibold text-primary animate-pulse">{scanStatus}</p>
-)}
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -430,6 +429,12 @@ function GuarantorThumbSection({
               </button>
             )}
           </div>
+
+          {scanning && scanStatus && (
+            <p className="text-[11px] font-semibold text-primary animate-pulse">
+              {scanStatus}
+            </p>
+          )}
 
           {!isBrowserOnline() && (
             <p className="text-[11px] text-danger">
@@ -471,7 +476,7 @@ function ScanThumbSection({
   scannerReady,
   hasExisting,
   locked,
-  scanStatus,  
+  scanStatus,
 }) {
   if (locked) {
     return (
@@ -523,15 +528,13 @@ function ScanThumbSection({
 
         <div className="flex-1 space-y-3 min-w-0">
           <p className="text-xs text-muted leading-relaxed">
-            Place the customer&apos;s right thumb firmly on the SecuGen Hamster
-            Pro 20 scanner, then press Scan. The image is encrypted on the
-            server and never stored offline.
+            Place the customer&apos;s right thumb firmly on the ZKTeco scanner,
+            then press Scan. The thumb is scanned 3 times, so lift and place it
+            again when asked. The image is encrypted on the server and never
+            stored offline.
           </p>
 
           <div className="flex flex-wrap gap-2">
-            {scanning && scanStatus && (
-  <p className="text-xs font-semibold text-primary animate-pulse">{scanStatus}</p>
-)}
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -561,6 +564,12 @@ function ScanThumbSection({
               </button>
             )}
           </div>
+
+          {scanning && scanStatus && (
+            <p className="text-xs font-semibold text-primary animate-pulse">
+              {scanStatus}
+            </p>
+          )}
 
           {!isBrowserOnline() && (
             <p className="text-xs text-danger">
@@ -728,28 +737,28 @@ export default function CustomerFormModal({ open, customer, onClose, onSaved }) 
 
   // ---------- customer fingerprint handlers ----------
 
-const handleScan = async () => {
-  if (!isBrowserOnline()) {
-    toast.error('Fingerprint capture requires an internet connection.');
-    return;
-  }
-  setScanning('customer');
-  setScanStatus('');
-  try {
-    const result = await captureZKTecoThumb({
-      onProgress: (p) => setScanStatus(SCAN_LABELS[p.state]?.(p) || ''),
-    });
-    setThumbFile(result.file);
-    setThumbPreview(result.dataUrl);
-    setThumbConsent(false);
-    toast.success(`Thumb scanned successfully (best of ${result.scans} scans)`);
-  } catch (err) {
-    toast.error(err?.message || 'Could not capture fingerprint. Check the scanner.');
-  } finally {
-    setScanning(false);
+  const handleScan = async () => {
+    if (!isBrowserOnline()) {
+      toast.error('Fingerprint capture requires an internet connection.');
+      return;
+    }
+    setScanning('customer');
     setScanStatus('');
-  }
-};
+    try {
+      const result = await captureZKTecoThumb({
+        onProgress: (p) => setScanStatus(SCAN_LABELS[p.state]?.(p) || ''),
+      });
+      setThumbFile(result.file);
+      setThumbPreview(result.dataUrl);
+      setThumbConsent(false);
+      toast.success(`Thumb scanned successfully (best of ${result.scans} scans)`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not capture fingerprint. Check the scanner.');
+    } finally {
+      setScanning(false);
+      setScanStatus('');
+    }
+  };
 
   const handleClearThumb = () => {
     setThumbFile(null);
@@ -760,29 +769,29 @@ const handleScan = async () => {
 
   // ---------- guarantor fingerprint handlers ----------
 
-const handleGScan = async (n) => {
-  if (!isBrowserOnline()) {
-    toast.error('Fingerprint capture requires an internet connection.');
-    return;
-  }
-  setScanning(n);
-  setScanStatus('');
-  try {
-    const result = await captureZKTecoThumb({
-      onProgress: (p) => setScanStatus(SCAN_LABELS[p.state]?.(p) || ''),
-    });
-    setGThumb((prev) => ({
-      ...prev,
-      [n]: { ...prev[n], file: result.file, preview: result.dataUrl, consent: false },
-    }));
-    toast.success(`Guarantor ${n} thumb scanned successfully`);
-  } catch (err) {
-    toast.error(err?.message || 'Could not capture fingerprint. Check the scanner.');
-  } finally {
-    setScanning(false);
+  const handleGScan = async (n) => {
+    if (!isBrowserOnline()) {
+      toast.error('Fingerprint capture requires an internet connection.');
+      return;
+    }
+    setScanning(n);
     setScanStatus('');
-  }
-};
+    try {
+      const result = await captureZKTecoThumb({
+        onProgress: (p) => setScanStatus(SCAN_LABELS[p.state]?.(p) || ''),
+      });
+      setGThumb((prev) => ({
+        ...prev,
+        [n]: { ...prev[n], file: result.file, preview: result.dataUrl, consent: false },
+      }));
+      toast.success(`Guarantor ${n} thumb scanned successfully`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not capture fingerprint. Check the scanner.');
+    } finally {
+      setScanning(false);
+      setScanStatus('');
+    }
+  };
 
   const handleGClear = (n) => {
     setGThumb((prev) => ({
@@ -1145,7 +1154,7 @@ const handleGScan = async (n) => {
 
           {/* ---------------- THUMB FINGERPRINT (customer) ---------------- */}
           <ScanThumbSection
-          scanStatus={scanStatus}
+            scanStatus={scanStatus}
             previewUrl={thumbPreview}
             consent={thumbConsent}
             onConsentChange={setThumbConsent}
@@ -1182,6 +1191,7 @@ const handleGScan = async (n) => {
                   onThumbClear={handleGClear}
                   onThumbConsent={handleGConsent}
                   scanning={scanning === n}
+                  scanStatus={scanStatus}
                   scannerReady={scannerReady}
                   locked={locked}
                 />

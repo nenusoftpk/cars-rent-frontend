@@ -593,40 +593,74 @@ export const returnDoc = (b) => {
  * @param {object} c  – full customer from getCustomer (documents:true)
  * @param {boolean} can – sensitive/document permission
  */
-export const customerDoc = (c, can = false) => {
+export const getBusinessInfo = () => biz;
+
+/* ------------------------------------------------------------------
+ * Customer details print (A4). Every image is shown WHOLE (object-fit:
+ * contain inside a fixed-ratio frame), nothing is cropped.
+ * ------------------------------------------------------------------ */
+const CUSTOMER_CSS = `
+.cp-top{display:grid;grid-template-columns:36mm 1fr;gap:12px;align-items:stretch;border:1px solid #d5dfee;border-radius:8px;padding:8px;background:#f8fafc;break-inside:avoid;page-break-inside:avoid}
+.cp-photo{width:36mm;height:46mm;border:1.5px solid #0866f5;border-radius:6px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.cp-photo img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
+.cp-name{font-size:20px;font-weight:800;margin:0 0 2px;color:#0b1c44;line-height:1.2}
+.cp-sub{color:#475569;font-size:11px;margin:0 0 5px}
+.cp-pills{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
+.cp-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.cp-stat{border:1px solid #d5dfee;border-radius:6px;padding:5px 6px;text-align:center;background:#fff}
+.cp-stat .l{font-size:8.5px;color:#64748b;margin:0}
+.cp-stat .v{font-size:12.5px;font-weight:700;margin:2px 0 0}
+.cp-stat .v.g{color:#059669}.cp-stat .v.d{color:#dc2626}
+.cp-sec{break-inside:avoid;page-break-inside:avoid}
+.cp-grid{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}
+.cp-grid .it{padding:2px 0;border-bottom:1px dotted #cbd5e1;overflow-wrap:anywhere}
+.cp-grid .full{grid-column:1 / -1}
+.cp-grid b{color:#475569;font-weight:600;margin-right:4px}
+.cp-docs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.cp-doc{text-align:center;break-inside:avoid;page-break-inside:avoid}
+.cp-doc .fr{width:100%;aspect-ratio:1.586 / 1;border:1px solid #d5dfee;border-radius:4px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.cp-doc .fr img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
+.cp-doc .fr.empty{background:#f8fafc;color:#94a3b8;font-size:8.5px}
+.cp-doc .cap{font-size:9px;color:#475569;margin-top:2px}
+.cp-thumb{width:28mm;height:34mm;border:1px solid #d5dfee;border-radius:4px;background:#f8fafc;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.cp-thumb img{max-width:100%;max-height:100%;object-fit:contain}
+.cp-thumb.blank{border:1.5px dashed #94a3b8;font-size:8.5px;color:#64748b;text-align:center;padding:2px}
+.cp-sigrow{display:flex;gap:14px;align-items:flex-end}
+.cp-sig{flex:1;border-top:1px solid #0b1c44;padding-top:3px;text-align:center;font-size:9px;min-width:90px}
+.cp-cap{text-align:center;font-size:9px;color:#475569;margin-top:2px}
+.cp-g{border:1px solid #d5dfee;border-radius:6px;padding:7px 9px;margin:6px 0;background:#fafbfd;break-inside:avoid;page-break-inside:avoid}
+.cp-gt{font-size:12px;font-weight:700;color:#0866f5;margin-bottom:4px}
+`;
+
+export const customerDoc = (c = {}, can = false) => {
   const abs = (u) => {
     if (!u) return '';
     const s = String(u).trim();
     if (!s) return '';
-    if (s.startsWith('data:') || s.startsWith('http://') || s.startsWith('https://') || s.startsWith('blob:')) {
-      return s;
-    }
-    // Relative app path
+    if (/^(data:|https?:|blob:)/i.test(s)) return s;
     if (typeof location !== 'undefined' && location.origin) {
-      return s.startsWith('/') ? location.origin + s : location.origin + '/' + s;
+      return s.startsWith('/') ? location.origin + s : `${location.origin}/${s}`;
     }
     return s;
   };
-
-  const imgTag = (url, style) => {
-    const src = abs(url);
-    if (!src) return '';
-    return `<img src="${esc(src)}" style="${style}" onerror="this.style.display='none'"/>`;
+  const img = (u) => {
+    const src = abs(u);
+    return src ? `<img src="${esc(src)}" alt="" onerror="this.style.display='none'"/>` : '';
   };
+  const dash = (v) => {
+    const s = v === null || v === undefined ? '' : String(v).trim();
+    return s || '-';
+  };
+  const item = (k, v, full) => `<div class="it${full ? ' full' : ''}"><b>${esc(k)}:</b>${esc(dash(v))}</div>`;
+  const grid = (pairs) => `<div class="cp-grid">${pairs.map(([k, v, f]) => item(k, v, f)).join('')}</div>`;
+  const docBox = (label, url) =>
+    `<div class="cp-doc"><div class="fr${url ? '' : ' empty'}">${url ? img(url) : (can ? 'Not provided' : 'Hidden')}</div><div class="cap">${esc(label)}</div></div>`;
 
-  const fullAddress = [c.address, c.city].filter(Boolean).join(', ') || '-';
   const hasFp = Boolean(c.hasFingerprint || c.biometric?.available);
   const thumbUrl = can ? (c.biometric?.thumbImage || null) : null;
   const scannedAt = c.biometric?.scannedAt;
-
-  // Customer document images (photo is public; others need permission)
-  const custDocs = [];
-  if (c.photo) custDocs.push(['Photo', c.photo]);
-  if (can) {
-    if (c.cnicFront) custDocs.push(['CNIC Front', c.cnicFront]);
-    if (c.cnicBack) custDocs.push(['CNIC Back', c.cnicBack]);
-    if (c.licenseImage) custDocs.push(['Licence', c.licenseImage]);
-  }
+  const currentAddress = c.currentAddress || c.address || '';
+  const gender = c.gender ? String(c.gender).charAt(0).toUpperCase() + String(c.gender).slice(1) : '';
 
   const guarantors = [1, 2]
     .map((n) => ({ n, g: c[`guarantor${n}`] || {} }))
@@ -635,138 +669,123 @@ export const customerDoc = (c, can = false) => {
   const rightHead = `
     <div class="big">CUSTOMER DETAILS</div>
     <div>Code: <b>${esc(c.customerCode || '-')}</b></div>
-    <div>Printed: ${fmtDateTime(new Date().toISOString())}</div>
+    <div>Printed: ${fmtDateTime(new Date().toISOString())}</div>`;
+
+  /* ---- top card: photo + name + stats ---- */
+  const topCard = `
+  <div class="cp-top">
+    <div class="cp-photo">${c.photo ? img(c.photo) : '<span style="font-size:9px;color:#94a3b8">No photo</span>'}</div>
     <div>
-      <span class="status-pill">${esc(c.status || '')}</span>
-      ${c.type ? ` <span class="status-pill">${esc(c.type)}</span>` : ''}
-      ${hasFp ? ' <span class="badge-fp">Fingerprint on file</span>' : ''}
-    </div>`;
-
-  const profileBlock = `
-    <h3>1. Customer Profile</h3>
-    <div class="two-col">
-      <div>
-        ${kv([
-    ['Full name', c.name],
-    ['Customer code', c.customerCode || '-'],
-    ['Mobile', c.mobile],
-    ['Alternate phone', c.alternatePhone || '-'],
-    ['Email', c.email || '-'],
-    ['Gender', c.gender ? String(c.gender).charAt(0).toUpperCase() + String(c.gender).slice(1) : '-'],
-    ['Type', c.type || '-'],
-    ['Status', c.status || '-'],
-    ['CNIC', can ? (c.cnic || '-') : 'Hidden'],
-    ['Licence No', can ? (c.licenseNo || c.licenseNumber || '-') : 'Hidden'],
-    ['Licence expiry', can && c.licenseExpiry ? fmtDate(c.licenseExpiry) : (can ? '-' : 'Hidden')],
-    ['Address', fullAddress],
-    ['Customer since', c.createdAt ? fmtDate(c.createdAt) : '-'],
-    ...(c.openingBalance != null && c.openingBalance !== undefined
-      ? [['Opening balance', formatPKR(c.openingBalance)]]
-      : []),
-    ...(c.notes ? [['Notes', c.notes]] : []),
-  ])}
+      <h1 class="cp-name">${esc(c.name || '-')}</h1>
+      <p class="cp-sub">${c.fatherName ? `S/O ${esc(c.fatherName)} &middot; ` : ''}${esc(dash(c.mobile))}${c.city ? ` &middot; ${esc(c.city)}` : ''}</p>
+      <div class="cp-pills">
+        ${c.status ? `<span class="status-pill">${esc(c.status)}</span>` : ''}
+        ${c.type ? `<span class="status-pill">${esc(c.type)}</span>` : ''}
+        ${hasFp ? '<span class="badge-fp">Fingerprint on file</span>' : ''}
       </div>
-      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start">
-        ${c.photo
-      ? imgTag(c.photo, 'width:72px;height:90px;object-fit:cover;border:1.5px solid #0866f5;border-radius:6px')
-      : `<div class="thumb-box" style="width:72px;height:90px">No photo</div>`
-    }
-        <div class="stat-row" style="width:100%;flex-direction:column;gap:4px">
-          <div class="stat-box"><p class="lbl">Total Bookings</p><p class="val">${esc(c.totalBookings ?? 0)}</p></div>
-          <div class="stat-box"><p class="lbl">Total Spent</p><p class="val green">${formatPKR(c.totalSpent)}</p></div>
-          <div class="stat-box"><p class="lbl">Remaining Balance</p><p class="val ${(c.pending || 0) > 0 ? 'red' : ''}">${formatPKR(c.pending)}</p></div>
-        </div>
+      <div class="cp-stats">
+        <div class="cp-stat"><p class="l">Total Bookings</p><p class="v">${esc(c.totalBookings ?? 0)}</p></div>
+        <div class="cp-stat"><p class="l">Total Spent</p><p class="v g">${formatPKR(c.totalSpent)}</p></div>
+        <div class="cp-stat"><p class="l">Remaining Balance</p><p class="v ${(c.pending || 0) > 0 ? 'd' : ''}">${formatPKR(c.pending)}</p></div>
       </div>
-    </div>`;
+    </div>
+  </div>`;
 
-  const docsBlock =
-    custDocs.length > 0
-      ? `<h3>2. Customer Documents</h3>
-         <div class="doc-grid">${custDocs
-        .map(
-          ([l, u]) =>
-            `<div>${imgTag(u, 'width:100%;height:52px;object-fit:cover;border:1px solid #d5dfee;border-radius:3px')}<div class="compact" style="text-align:center;margin-top:1px">${esc(l)}</div></div>`
-        )
-        .join('')}</div>`
-      : `<h3>2. Customer Documents</h3><div class="box">${can ? 'No documents uploaded' : 'Documents hidden – no permission'}</div>`;
+  /* ---- 1. details ---- */
+  const detailsBlock = `
+  <div class="cp-sec">
+    <h3>1. Customer Details</h3>
+    ${grid([
+      ['Full name', c.name],
+      ['Father name', c.fatherName],
+      ['Mobile', c.mobile],
+      ['Alternate phone', c.alternatePhone],
+      ['CNIC', can ? c.cnic : 'Hidden'],
+      ['Licence no', can ? (c.licenseNo || c.licenseNumber) : 'Hidden'],
+      ['Licence expiry', can ? (c.licenseExpiry ? fmtDate(c.licenseExpiry) : '') : 'Hidden'],
+      ['Email', c.email],
+      ['Gender', gender],
+      ['City', c.city],
+      ['Customer type', c.type],
+      ['Customer code', c.customerCode],
+      ['Current address', currentAddress, true],
+      ['Permanent address', c.permanentAddress, true],
+      ['Customer since', c.createdAt ? fmtDate(c.createdAt) : ''],
+      ['Opening balance', c.openingBalance != null ? formatPKR(c.openingBalance) : ''],
+      ...(c.notes ? [['Notes', c.notes, true]] : []),
+    ])}
+  </div>`;
 
+  /* ---- 2. documents ---- */
+  const docsBlock = `
+  <div class="cp-sec">
+    <h3>2. Customer Documents</h3>
+    <div class="cp-docs">
+      ${docBox('CNIC Front', can ? c.cnicFront : '')}
+      ${docBox('CNIC Back', can ? c.cnicBack : '')}
+      ${docBox('Driving Licence', can ? c.licenseImage : '')}
+    </div>
+  </div>`;
+
+  /* ---- 3. biometric + signatures ---- */
   const biometricBlock = `
+  <div class="cp-sec">
     <h3>3. Customer Thumb Fingerprint</h3>
-    <div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
-      <div style="text-align:center">
+    <div class="cp-sigrow">
+      <div>
         ${thumbUrl
-      ? imgTag(thumbUrl, 'width:70px;height:85px;object-fit:contain;border:1px solid #d5dfee;border-radius:4px;background:#f8fafc')
-      : `<div class="thumb-box">Ink thumbprint<br/>area<br/>(blank if not scanned)</div>`
-    }
-        <div class="compact" style="margin-top:2px">Customer thumb</div>
-        ${scannedAt ? `<div class="compact" style="color:#64748b">Scanned: ${fmtDate(scannedAt)}</div>` : ''}
+          ? `<div class="cp-thumb">${img(thumbUrl)}</div>`
+          : '<div class="cp-thumb blank">Ink thumbprint<br/>area<br/>(blank if not scanned)</div>'}
+        <div class="cp-cap">Customer thumb</div>
+        ${scannedAt ? `<div class="cp-cap">Scanned: ${fmtDate(scannedAt)}</div>` : ''}
       </div>
-      <div class="sign" style="flex:1;margin-top:0;min-width:180px">
-        <div>Customer signature<br/><span class="compact">Date: ${fmtDate(new Date())}</span></div>
-        <div>Authorised employee</div>
-      </div>
-    </div>`;
+      <div class="cp-sig">Customer signature<br/><span style="color:#475569">Date: ${fmtDate(new Date())}</span></div>
+      <div class="cp-sig">Authorised employee</div>
+    </div>
+  </div>`;
 
-  const guarantorBlock =
-    guarantors.length > 0
-      ? `<h3>4. Guarantor(s)</h3>${guarantors
+  /* ---- 4. guarantors ---- */
+  const guarantorBlock = guarantors.length
+    ? `<h3>4. Guarantor(s)</h3>${guarantors
         .map(({ n, g }) => {
-          const gHasFp = Boolean(g.hasFingerprint || g.biometric?.available);
+          const gFp = Boolean(g.hasFingerprint || g.biometric?.available);
           const gThumb = can ? (g.biometric?.thumbImage || null) : null;
           const gScanned = g.biometric?.scannedAt;
-
-          // Guarantor images: only present when API returned them (documents:true + permission)
-          const gDocs = [];
-          if (g.photo) gDocs.push(['Photo', g.photo]);
-          if (g.cnicFront) gDocs.push(['CNIC Front', g.cnicFront]);
-          if (g.cnicBack) gDocs.push(['CNIC Back', g.cnicBack]);
-
-          const docsHtml =
-            gDocs.length > 0
-              ? `<div class="doc-grid-3" style="margin:4px 0">${gDocs
-                .map(
-                  ([l, u]) =>
-                    `<div>${imgTag(u, 'width:100%;height:56px;object-fit:cover;border:1px solid #d5dfee;border-radius:3px')}<div class="compact" style="text-align:center;margin-top:1px">${esc(l)}</div></div>`
-                )
-                .join('')}</div>`
-              : can
-                ? `<div class="box" style="margin:3px 0">No guarantor documents on file</div>`
-                : `<div class="box" style="margin:3px 0">Documents hidden – no permission</div>`;
-
-          return `<div class="g-card">
-              <div class="compact" style="margin-bottom:3px">
-                <b style="color:#0866f5">Guarantor ${n}:</b> ${esc(g.name || '-')} · ${esc(g.mobile || '-')}
-                ${gHasFp ? ' <span class="badge-fp">Fingerprint</span>' : ''}
-              </div>
-              ${docsHtml}
-              <div style="display:flex;gap:10px;align-items:flex-end;margin-top:4px">
-                <div style="text-align:center">
-                  ${gThumb
-              ? imgTag(gThumb, 'width:56px;height:68px;object-fit:contain;border:1px solid #d5dfee;border-radius:4px;background:#f8fafc')
-              : `<div class="thumb-box" style="width:56px;height:68px">Ink thumb<br/>area</div>`
-            }
-                  <div class="compact" style="margin-top:1px">G${n} thumb</div>
-                  ${gScanned ? `<div class="compact" style="color:#64748b">${fmtDate(gScanned)}</div>` : ''}
-                </div>
-                <div style="flex:1;border-top:1px solid #0b1c44;padding-top:2px;text-align:center;font-size:8.5px;min-width:100px">
-                  Guarantor ${n} signature
-                </div>
-              </div>
-            </div>`;
+          return `
+      <div class="cp-g">
+        <div class="cp-gt">Guarantor ${n}: ${esc(dash(g.name))} ${gFp ? '<span class="badge-fp">Fingerprint</span>' : ''}</div>
+        ${grid([
+          ['Full name', g.name],
+          ['Father name', g.fatherName],
+          ['Mobile', g.mobile],
+          ['CNIC', can ? g.cnic : 'Hidden'],
+          ['Current address', g.currentAddress || g.address, true],
+          ['Permanent address', g.permanentAddress, true],
+        ])}
+        <div class="cp-docs" style="margin-top:6px">
+          ${docBox('CNIC Front', g.cnicFront)}
+          ${docBox('CNIC Back', g.cnicBack)}
+          ${docBox('Guarantor Photo', g.photo)}
+        </div>
+        <div class="cp-sigrow" style="margin-top:7px">
+          <div>
+            ${gThumb
+              ? `<div class="cp-thumb">${img(gThumb)}</div>`
+              : '<div class="cp-thumb blank">Ink thumb<br/>area</div>'}
+            <div class="cp-cap">G${n} thumb</div>
+            ${gScanned ? `<div class="cp-cap">${fmtDate(gScanned)}</div>` : ''}
+          </div>
+          <div class="cp-sig">Guarantor ${n} signature</div>
+        </div>
+      </div>`;
         })
         .join('')}`
-      : '';
+    : '';
 
-  return doc(
-    `Customer ${c.name || ''}`,
-    header(rightHead) +
-    profileBlock +
-    docsBlock +
-    biometricBlock +
-    guarantorBlock +
-    footer()
-  );
+  const body = header(rightHead) + topCard + detailsBlock + docsBlock + biometricBlock + guarantorBlock + footer();
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(`Customer ${c.name || ''}`)}</title><style>${CSS}${CUSTOMER_CSS}</style></head><body>${body}</body></html>`;
 };
+
 
 export function tableDoc({ title, subtitle = '', columns, rows, totals }) {
   const val = (c, r) => (typeof c.value === 'function' ? c.value(r) : r[c.key]);
